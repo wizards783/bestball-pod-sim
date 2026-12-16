@@ -5,8 +5,6 @@ import { FORMATS, U, buildPodsData, engineSettings, getPlayer } from './lab/labD
 import { flagMine, importCsvText } from './lab/importCsv.js';
 import Portfolio from './components/Portfolio.jsx';
 import Overview from './components/Overview.jsx';
-import MyTeam from './components/MyTeam.jsx';
-import TeamView from './components/TeamView.jsx';
 import Leverage from './components/Leverage.jsx';
 import Matrix from './components/Matrix.jsx';
 import Slate from './components/Slate.jsx';
@@ -24,11 +22,15 @@ function loadSettings() {
 }
 function hash(str) { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
 
-const POD_TABS = new Set(['overview', 'myteam', 'team', 'leverage', 'h2h', 'slate']);
-const TABS = [['portfolio', 'Portfolio'], ['overview', 'Pod overview'], ['myteam', 'My team'], ['team', 'Rosters'], ['leverage', 'Leverage'], ['h2h', 'Head-to-head'], ['slate', 'Slate'], ['inputs', 'Inputs'], ['about', 'Method']];
+const POD_TABS = new Set(['pod']);
+const TABS = [['portfolio', 'Portfolio'], ['pod', 'Pod overview'], ['inputs', 'Inputs'], ['about', 'Method']];
+const SUBS = [['overview', 'Overview & roster'], ['leverage', 'Leverage'], ['h2h', 'Head-to-head'], ['slate', 'Slate']];
 
 export default function App() {
-  const [tab, setTab] = useState('portfolio');
+  const [tab, setTabRaw] = useState('portfolio');
+  const [sub, setSub] = useState('overview');
+  // 'overview' / 'leverage' / 'h2h' / 'slate' are subtabs of the Pod overview tab
+  const setTab = (k) => { if (SUBS.some(([s]) => s === k)) { setSub(k); setTabRaw('pod'); } else setTabRaw(k); };
   const [settings, setSettings] = useState(loadSettings);
   const [store, setStore] = useState(() => load(K.store, { files: [], pods: [] }));
   const [sel, setSel] = useState(() => load(K.sel, { podKey: null, teamId: null, fmt: 'dk' }));
@@ -243,12 +245,15 @@ export default function App() {
       )}
       {POD_TABS.has(tab) && needsData && <div className="card">Upload a DraftKings or Underdog pods CSV on the <a href="#" onClick={(e) => { e.preventDefault(); setTab('portfolio'); }}>Portfolio</a> tab first.</div>}
       {POD_TABS.has(tab) && !needsData && !result && !error && <div className="card">Simulating this pod…</div>}
-      {result && viewData && tab === 'overview' && <Overview data={viewData} result={result} baseline={baseline} slots={slots} goTo={setTab} />}
-      {result && viewData && tab === 'myteam' && <MyTeam data={viewData} result={result} settings={settings} setSettings={setSettings} />}
-      {result && viewData && tab === 'team' && <TeamView key={selKey} data={viewData} result={result} slots={slots} />}
-      {result && viewData && tab === 'leverage' && <Leverage key={selKey} data={viewData} result={result} slots={slots} />}
-      {result && viewData && tab === 'h2h' && <Matrix data={viewData} result={result} slots={slots} />}
-      {result && viewData && tab === 'slate' && <Slate key={selKey} data={viewData} result={result} slots={slots} />}
+      {result && viewData && tab === 'pod' && (
+        <div className="seg subtabs" role="tablist" aria-label="Pod views">
+          {SUBS.map(([k, l]) => <button key={k} role="tab" aria-pressed={sub === k} onClick={() => setSub(k)}>{l}</button>)}
+        </div>
+      )}
+      {result && viewData && tab === 'pod' && sub === 'overview' && <Overview key={selKey} data={viewData} result={result} baseline={baseline} slots={slots} goTo={setTab} settings={settings} setSettings={setSettings} />}
+      {result && viewData && tab === 'pod' && sub === 'leverage' && <Leverage key={selKey} data={viewData} result={result} slots={slots} />}
+      {result && viewData && tab === 'pod' && sub === 'h2h' && <Matrix data={viewData} result={result} slots={slots} />}
+      {result && viewData && tab === 'pod' && sub === 'slate' && <Slate key={selKey} data={viewData} result={result} slots={slots} />}
       {tab === 'inputs' && <Editor players={inputPlayers} settings={settings} setSettings={setSettings} />}
       {tab === 'about' && <About />}
     </div>

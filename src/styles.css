@@ -216,3 +216,5 @@ tr.clickable:hover td, tr.sel td { background: var(--surface-2); }
 .picker { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 12px; background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; margin-bottom: 12px; }
 .picker select { max-width: 520px; }
 .sortable { cursor: pointer; white-space: nowrap; }
+
+.subtabs { align-self: flex-start; margin-bottom: 12px; }

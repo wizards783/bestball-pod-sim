@@ -2,6 +2,8 @@ import React, { useMemo, useState } from 'react';
 import { colorVar, num, pct, pp, ordinal, cutName } from '../util.js';
 import { DensityChart, Legend } from './charts.jsx';
 import { swings } from './lev.js';
+import { FORMATS } from '../lab/labData.js';
+import TeamDetail from './TeamDetail.jsx';
 
 function Delta({ cur, base, unit = 'pp' }) {
   if (base === undefined || base === null || Math.abs(cur - base) < 0.0005) return null;
@@ -9,7 +11,7 @@ function Delta({ cur, base, unit = 'pp' }) {
   return <small style={{ color: d > 0 ? 'var(--pos-ink)' : 'var(--neg-ink)' }}>{d > 0 ? '▲' : '▼'}{Math.abs(d * 100).toFixed(1)}</small>;
 }
 
-export default function Overview({ data, result, baseline, slots, goTo }) {
+export default function Overview({ data, result, baseline, slots, goTo, settings, setSettings }) {
   const [active, setActive] = useState(null);
   const teams = result.teams;
   const meIdx = teams.findIndex((t) => t.isMe);
@@ -28,8 +30,15 @@ export default function Overview({ data, result, baseline, slots, goTo }) {
   const topSwing = [...sw].filter((s) => s.boomBust !== null && s.owners.includes(me.name)).sort((a, b) => Math.abs(b.boomBust) - Math.abs(a.boomBust)).slice(0, 3);
   const topRoot = [...sw].filter((s) => s.boomBust !== null && !s.owners.includes(me.name)).sort((a, b) => Math.abs(b.boomBust) - Math.abs(a.boomBust)).slice(0, 3);
 
+  const meta = data.pods[0].meta;
   return (
     <div className="grid">
+      <div className="controls" style={{ margin: 0 }}>
+        <h2 style={{ margin: 0 }}>{meta.contestShort} · pod {meta.podNo}</h2>
+        <span className="pill">{FORMATS[data.meta.format].name}</span>
+        <span className="pill">{size} teams · {k === 1 ? 'winner advances' : `top ${k} advance`}</span>
+        {meta.lineup === 'sf' && <span className="pill">superflex</span>}
+      </div>
       <div className="kpis">
         <div className="kpi"><div className="l">Your chance to {k === 1 ? 'win the pod (advance)' : `advance (top ${k})`}</div><div className="v">{pct(me.pAdv)} <Delta cur={me.pAdv} base={base(me.name)?.pAdv} /></div><div className="d">Neutral odds are {pct(neutral)} · you rank {rankOfMe} of {size}</div></div>
         {k === 1
@@ -97,11 +106,13 @@ export default function Overview({ data, result, baseline, slots, goTo }) {
         <ul style={{ margin: '8px 0 0', paddingLeft: 18, lineHeight: 1.6 }}>
           <li>You're <b>{pct(me.pAdv)}</b> to advance ({rankOfMe === 1 ? 'best' : `#${rankOfMe}`} in the pod; neutral is {pct(neutral)}), averaging <b>{num(me.mean)}</b> pts against a typical {cutName(k).toLowerCase()} score of <b>{num(result.bar.q[2], 0)}</b>.</li>
           {dead.length > 0 && <li><b>{dead.length}</b> of your {nPlayers} roster spots are dead this week: {dead.map((p) => p.name).join(', ')}. You have {data.teams[meIdx].players.map((q) => byId.get(q.id)).filter((p) => p.pos === 'WR' && p.p > 0).length} live WRs for the WR slots + flex.</li>}
-          {uncertain.length > 0 && <li>Uncertain status on your roster: {uncertain.map((p) => `${p.name} (${Math.round(p.p * 100)}%)`).join(', ')}. See the <a href="#" onClick={(e) => { e.preventDefault(); goTo('leverage'); }}>Leverage</a> tab for what each outcome does to your odds.</li>}
+          {uncertain.length > 0 && <li>Uncertain status on your roster: {uncertain.map((p) => `${p.name} (${Math.round(p.p * 100)}%)`).join(', ')}. See the <a href="#" onClick={(e) => { e.preventDefault(); goTo('leverage'); }}>Leverage</a> view for what each outcome does to your odds.</li>}
           {topSwing.length > 0 && <li>Your biggest swing players: {topSwing.map((s) => `${s.name} (${pp(s.boomBust)} pp of advance odds, boom vs. bust)`).join(' · ')}.</li>}
           {topRoot.length > 0 && <li>Biggest outside-the-roster swing: {topRoot.map((s) => `${s.name} (${s.boomBust < 0 ? 'root against' : 'root for'}, ${pp(s.boomBust)})`).join(' · ')}.</li>}
         </ul>
       </div>
+
+      <TeamDetail data={data} result={result} slots={slots} settings={settings} setSettings={setSettings} />
     </div>
   );
 }

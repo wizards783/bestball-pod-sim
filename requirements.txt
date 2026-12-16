@@ -1,0 +1,3 @@
+# only needed to refresh the projection data (npm run data:refresh); the app itself is pure JavaScript
+numpy
+pandas

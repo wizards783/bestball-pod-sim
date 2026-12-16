@@ -1,0 +1,163 @@
+contest,entry_fee,prize_pool,contest_entries,lineup_type,pod_size,advancing_per_pod,pod_id,team_id,username,is_my_team,expected_advance_rate,player_name,position,nfl_team,sleeper_id
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t0,you_user,1,0.4,Kedon Slovis,QB,ARI,11648
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t0,you_user,1,0.4,J.J. McCarthy,QB,NYG,11565
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t0,you_user,1,0.4,Shedeur Sanders,QB,CLE,12524
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t0,you_user,1,0.4,D'Andre Swift,RB,CHI,6790
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t0,you_user,1,0.4,Braelon Allen,RB,NYJ,11576
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t0,you_user,1,0.4,Sean Tucker,RB,TB,9506
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t0,you_user,1,0.4,Josh Williams,RB,TB,12787
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t0,you_user,1,0.4,Derrick Henry,RB,BAL,3198
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t0,you_user,1,0.4,Kenneth Walker III,RB,KC,8151
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t0,you_user,1,0.4,Jordyn Tyson,WR,NO,13281
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t0,you_user,1,0.4,Chris Godwin Jr.,WR,TB,4037
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t0,you_user,1,0.4,DeVonta Smith,WR,PHI,7525
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t0,you_user,1,0.4,CeeDee Lamb,WR,DAL,6786
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t0,you_user,1,0.4,DeMario Douglas,WR,NE,9501
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t0,you_user,1,0.4,Amon-Ra St. Brown,WR,DET,7547
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t0,you_user,1,0.4,Garrett Wilson,WR,NYJ,8146
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t0,you_user,1,0.4,Tommy Tremble,TE,CAR,7694
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t0,you_user,1,0.4,Cade Otton,TE,TB,8111
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t1,rival_a,0,0.4,Trevor Lawrence,QB,JAX,7523
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t1,rival_a,0,0.4,Shedeur Sanders,QB,CLE,12524
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t1,rival_a,0,0.4,Joe Milton,QB,PHI,11557
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t1,rival_a,0,0.4,Chuba Hubbard,RB,CAR,7594
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t1,rival_a,0,0.4,Derrick Henry,RB,BAL,3198
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t1,rival_a,0,0.4,Kyle Monangai,RB,CHI,12534
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t1,rival_a,0,0.4,Kaelon Black,RB,SF,13414
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t1,rival_a,0,0.4,Austin Ekeler,RB,WAS,4663
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t1,rival_a,0,0.4,Ashton Jeanty,RB,LV,12527
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t1,rival_a,0,0.4,Luther Burden III,WR,CHI,12519
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t1,rival_a,0,0.4,Drake London,WR,ATL,8112
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t1,rival_a,0,0.4,Konata Mumpfield,WR,LAR,12718
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t1,rival_a,0,0.4,Carnell Tate,WR,TEN,13279
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t1,rival_a,0,0.4,George Pickens,WR,DAL,8137
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t1,rival_a,0,0.4,Jordyn Tyson,WR,NO,13281
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t1,rival_a,0,0.4,Tee Higgins,WR,CIN,6801
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t1,rival_a,0,0.4,Dalton Kincaid,TE,BUF,10236
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t1,rival_a,0,0.4,Darren Waller,TE,CAR,2505
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t2,rival_b,0,0.4,Kirk Cousins,QB,MIN,1166
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t2,rival_b,0,0.4,Jordan Love,QB,GB,6804
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t2,rival_b,0,0.4,Kedon Slovis,QB,ARI,11648
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t2,rival_b,0,0.4,Ashton Jeanty,RB,LV,12527
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t2,rival_b,0,0.4,Omarion Hampton,RB,LAC,12507
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t2,rival_b,0,0.4,Jonah Coleman,RB,DEN,13345
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t2,rival_b,0,0.4,Christian McCaffrey,RB,SF,4034
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t2,rival_b,0,0.4,Kenneth Walker III,RB,KC,8151
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t2,rival_b,0,0.4,Derrick Henry,RB,BAL,3198
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t2,rival_b,0,0.4,Tee Higgins,WR,CIN,6801
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t2,rival_b,0,0.4,Cooper Kupp,WR,SEA,4039
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t2,rival_b,0,0.4,Treylon Burks,WR,WAS,8135
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t2,rival_b,0,0.4,Harrison Wallace III,WR,ARI,13670
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t2,rival_b,0,0.4,Amon-Ra St. Brown,WR,DET,7547
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t2,rival_b,0,0.4,Garrett Wilson,WR,NYJ,8146
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t2,rival_b,0,0.4,Jaxon Smith-Njigba,WR,SEA,9488
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t2,rival_b,0,0.4,George Kittle,TE,SF,4217
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t2,rival_b,0,0.4,Brenton Strange,TE,JAX,9480
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t3,rival_c,0,0.4,Kirk Cousins,QB,MIN,1166
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t3,rival_c,0,0.4,Kedon Slovis,QB,ARI,11648
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t3,rival_c,0,0.4,Jordan Love,QB,GB,6804
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t3,rival_c,0,0.4,Josh Williams,RB,TB,12787
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t3,rival_c,0,0.4,Tyler Allgeier,RB,ARI,8132
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t3,rival_c,0,0.4,Kenneth Walker III,RB,KC,8151
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t3,rival_c,0,0.4,Rhamondre Stevenson,RB,NE,7611
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t3,rival_c,0,0.4,Jaylen Warren,RB,PIT,8228
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t3,rival_c,0,0.4,Bucky Irving,RB,TB,11584
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t3,rival_c,0,0.4,DJ Moore,WR,BUF,4983
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t3,rival_c,0,0.4,Keenan Allen,WR,SF,1479
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t3,rival_c,0,0.4,Treylon Burks,WR,WAS,8135
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t3,rival_c,0,0.4,Konata Mumpfield,WR,LAR,12718
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t3,rival_c,0,0.4,Jaxon Smith-Njigba,WR,SEA,9488
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t3,rival_c,0,0.4,Ladd McConkey,WR,LAC,11635
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t3,rival_c,0,0.4,Mike Evans,WR,SF,2216
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t3,rival_c,0,0.4,Dallas Goedert,TE,PHI,5022
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t3,rival_c,0,0.4,Juwan Johnson,TE,NO,7002
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t4,rival_d,0,0.4,Geno Smith,QB,NYJ,1373
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t4,rival_d,0,0.4,Bryce Young,QB,CAR,9228
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t4,rival_d,0,0.4,Justin Herbert,QB,LAC,6797
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t4,rival_d,0,0.4,D'Andre Swift,RB,CHI,6790
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t4,rival_d,0,0.4,Tyrone Tracy Jr.,RB,NYG,11655
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t4,rival_d,0,0.4,Quinshon Judkins,RB,CLE,12512
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t4,rival_d,0,0.4,Jonah Coleman,RB,DEN,13345
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t4,rival_d,0,0.4,Chuba Hubbard,RB,CAR,7594
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t4,rival_d,0,0.4,Austin Ekeler,RB,WAS,4663
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t4,rival_d,0,0.4,Chris Godwin Jr.,WR,TB,4037
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t4,rival_d,0,0.4,Rome Odunze,WR,CHI,11620
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t4,rival_d,0,0.4,CeeDee Lamb,WR,DAL,6786
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t4,rival_d,0,0.4,Kalif Raymond,WR,CHI,3634
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t4,rival_d,0,0.4,Elic Ayomanor,WR,TEN,12499
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t4,rival_d,0,0.4,Malachi Fields,WR,NYG,13285
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t4,rival_d,0,0.4,Keenan Allen,WR,SF,1479
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t4,rival_d,0,0.4,Juwan Johnson,TE,NO,7002
+Sample Pup,5,1000,100,standard,5,2,pod-aaaa,pod-aaaa-t4,rival_d,0,0.4,Harold Fannin Jr.,TE,CLE,12506
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t0,you_user,1,0.25,Andy Dalton,QB,ATL,829
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t0,you_user,1,0.25,J.J. McCarthy,QB,NYG,11565
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t0,you_user,1,0.25,Dak Prescott,QB,DAL,3294
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t0,you_user,1,0.25,Bucky Irving,RB,TB,11584
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t0,you_user,1,0.25,Jaylen Warren,RB,PIT,8228
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t0,you_user,1,0.25,Sean Tucker,RB,TB,9506
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t0,you_user,1,0.25,Kyle Monangai,RB,CHI,12534
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t0,you_user,1,0.25,Rico Dowdle,RB,PIT,7021
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t0,you_user,1,0.25,Bhayshul Tuten,RB,JAX,12490
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t0,you_user,1,0.25,Tee Higgins,WR,CIN,6801
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t0,you_user,1,0.25,DeMario Douglas,WR,NE,9501
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t0,you_user,1,0.25,CeeDee Lamb,WR,DAL,6786
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t0,you_user,1,0.25,Christian Watson,WR,GB,8167
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t0,you_user,1,0.25,Konata Mumpfield,WR,LAR,12718
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t0,you_user,1,0.25,Emeka Egbuka,WR,TB,12514
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t0,you_user,1,0.25,Carnell Tate,WR,TEN,13279
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t0,you_user,1,0.25,Dalton Kincaid,TE,BUF,10236
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t0,you_user,1,0.25,Mark Andrews,TE,BAL,5012
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t1,rival_e,0,0.25,Patrick Mahomes,QB,KC,4046
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t1,rival_e,0,0.25,Bryce Young,QB,CAR,9228
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t1,rival_e,0,0.25,Andy Dalton,QB,ATL,829
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t1,rival_e,0,0.25,Justice Hill,RB,BAL,5995
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t1,rival_e,0,0.25,Ashton Jeanty,RB,LV,12527
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t1,rival_e,0,0.25,Quinshon Judkins,RB,CLE,12512
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t1,rival_e,0,0.25,Aaron Jones Sr.,RB,MIN,4199
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t1,rival_e,0,0.25,Kyle Monangai,RB,CHI,12534
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t1,rival_e,0,0.25,Bijan Robinson,RB,ATL,9509
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t1,rival_e,0,0.25,Carnell Tate,WR,TEN,13279
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t1,rival_e,0,0.25,Rome Odunze,WR,CHI,11620
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t1,rival_e,0,0.25,Drake London,WR,ATL,8112
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t1,rival_e,0,0.25,Kalif Raymond,WR,CHI,3634
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t1,rival_e,0,0.25,DeVonta Smith,WR,PHI,7525
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t1,rival_e,0,0.25,Jordyn Tyson,WR,NO,13281
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t1,rival_e,0,0.25,CeeDee Lamb,WR,DAL,6786
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t1,rival_e,0,0.25,Sam Roush,TE,CHI,13322
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t1,rival_e,0,0.25,Hunter Henry,TE,NE,3214
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t2,rival_f,0,0.25,Dak Prescott,QB,DAL,3294
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t2,rival_f,0,0.25,Andy Dalton,QB,ATL,829
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t2,rival_f,0,0.25,Geno Smith,QB,NYJ,1373
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t2,rival_f,0,0.25,Braelon Allen,RB,NYJ,11576
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t2,rival_f,0,0.25,Kenneth Walker III,RB,KC,8151
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t2,rival_f,0,0.25,Rhamondre Stevenson,RB,NE,7611
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t2,rival_f,0,0.25,Jordan Mason,RB,MIN,8408
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t2,rival_f,0,0.25,Jonathon Brooks,RB,CAR,11583
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t2,rival_f,0,0.25,Justice Hill,RB,BAL,5995
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t2,rival_f,0,0.25,Caleb Douglas,WR,MIA,13296
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t2,rival_f,0,0.25,Konata Mumpfield,WR,LAR,12718
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t2,rival_f,0,0.25,DeVonta Smith,WR,PHI,7525
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t2,rival_f,0,0.25,Amon-Ra St. Brown,WR,DET,7547
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t2,rival_f,0,0.25,Malik Nabers,WR,NYG,11632
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t2,rival_f,0,0.25,DJ Moore,WR,BUF,4983
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t2,rival_f,0,0.25,Jaylen Waddle,WR,DEN,7526
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t2,rival_f,0,0.25,Jake Ferguson,TE,DAL,8110
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t2,rival_f,0,0.25,Dalton Kincaid,TE,BUF,10236
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t3,rival_g,0,0.25,Jordan Love,QB,GB,6804
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t3,rival_g,0,0.25,Patrick Mahomes,QB,KC,4046
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t3,rival_g,0,0.25,Matthew Stafford,QB,LAR,421
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t3,rival_g,0,0.25,Sean Tucker,RB,TB,9506
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t3,rival_g,0,0.25,Travis Etienne Jr.,RB,NO,7543
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t3,rival_g,0,0.25,Jahmyr Gibbs,RB,DET,9221
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t3,rival_g,0,0.25,Jonathon Brooks,RB,CAR,11583
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t3,rival_g,0,0.25,Omarion Hampton,RB,LAC,12507
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t3,rival_g,0,0.25,James Cook III,RB,BUF,8138
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t3,rival_g,0,0.25,Harrison Wallace III,WR,ARI,13670
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t3,rival_g,0,0.25,Caleb Douglas,WR,MIA,13296
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t3,rival_g,0,0.25,Jameson Williams,WR,DET,8148
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t3,rival_g,0,0.25,Carnell Tate,WR,TEN,13279
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t3,rival_g,0,0.25,Cooper Kupp,WR,SEA,4039
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t3,rival_g,0,0.25,Keenan Allen,WR,SF,1479
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t3,rival_g,0,0.25,Tee Higgins,WR,CIN,6801
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t3,rival_g,0,0.25,Mason Taylor,TE,NYJ,12498
+Sample Pup Superflex,5,1000,100,superflex,4,1,pod-bbbb,pod-bbbb-t3,rival_g,0,0.25,Sam Roush,TE,CHI,13322

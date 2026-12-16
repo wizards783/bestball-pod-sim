@@ -1,0 +1,256 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { startSim } from './sim/runner.js';
+import { DEFAULT_SETTINGS, isDefault, teamSlots, pct } from './util.js';
+import { FORMATS, U, buildPodsData, engineSettings, getPlayer } from './lab/labData.js';
+import { flagMine, importCsvText } from './lab/importCsv.js';
+import Portfolio from './components/Portfolio.jsx';
+import Overview from './components/Overview.jsx';
+import MyTeam from './components/MyTeam.jsx';
+import TeamView from './components/TeamView.jsx';
+import Leverage from './components/Leverage.jsx';
+import Matrix from './components/Matrix.jsx';
+import Slate from './components/Slate.jsx';
+import Editor from './components/Editor.jsx';
+import About from './components/About.jsx';
+
+const K = { store: 'bestball-portfolio-v2', res: 'bestball-portfolio-results-v2', settings: 'bestball-pod-sim-w15-v1', sel: 'bestball-selection-v2' };
+const load = (key, dflt) => { try { const v = JSON.parse(localStorage.getItem(key)); return v === null || v === undefined ? dflt : v; } catch (e) { return dflt; } };
+const save = (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)); return true; } catch (e) { return false; } };
+
+function loadSettings() {
+  const s = load(K.settings, null);
+  if (s && s.params) return { ...DEFAULT_SETTINGS, ...s, params: { ...DEFAULT_SETTINGS.params, ...s.params } };
+  return DEFAULT_SETTINGS;
+}
+function hash(str) { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
+
+const POD_TABS = new Set(['overview', 'myteam', 'team', 'leverage', 'h2h', 'slate']);
+const TABS = [['portfolio', 'Portfolio'], ['overview', 'Pod overview'], ['myteam', 'My team'], ['team', 'Rosters'], ['leverage', 'Leverage'], ['h2h', 'Head-to-head'], ['slate', 'Slate'], ['inputs', 'Inputs'], ['about', 'Method']];
+
+export default function App() {
+  const [tab, setTab] = useState('portfolio');
+  const [settings, setSettings] = useState(loadSettings);
+  const [store, setStore] = useState(() => load(K.store, { files: [], pods: [] }));
+  const [sel, setSel] = useState(() => load(K.sel, { podKey: null, teamId: null, fmt: 'dk' }));
+  const [port, setPort] = useState(() => load(K.res, {}));
+  const [portStatus, setPortStatus] = useState({});
+  const [podRun, setPodRun] = useState(null);
+  const [baseRun, setBaseRun] = useState(null);
+  const [podProgress, setPodProgress] = useState(0);
+  const [error, setError] = useState(null);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState(null);
+  const [storageWarn, setStorageWarn] = useState(false);
+  const portJobs = useRef({});
+  const portRef = useRef(port);
+  portRef.current = port;
+  const podJob = useRef(null);
+  const baseJob = useRef(null);
+
+  // ------------------------------------------------------------------ persistence
+  useEffect(() => { setStorageWarn(!save(K.store, store)); }, [store]);
+  useEffect(() => { save(K.settings, settings); }, [settings]);
+  useEffect(() => { save(K.sel, sel); }, [sel]);
+  useEffect(() => { save(K.res, port); }, [port]);
+
+  // ------------------------------------------------------------------ uploads
+  const onFiles = async (files) => {
+    setUploading(true); setUploadError(null);
+    try {
+      let next = { files: [...store.files], pods: [...store.pods] };
+      for (const f of files) {
+        const text = await f.text();
+        const id = 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+        const out = importCsvText(text, f.name, id);
+        const keys = new Set(out.pods.map((p) => p.key));
+        next.pods = next.pods.filter((p) => !keys.has(p.key)).concat(out.pods);
+        next.files.push({ id, name: f.name, format: out.format, at: Date.now(), username: out.username, candidates: out.candidates, inAll: out.inAll, rowCount: out.rowCount,
+          unmatched: out.report.unmatched, fuzzy: out.report.fuzzy, warnings: out.warnings });
+        next.files = next.files.filter((x) => next.pods.some((p) => p.fileId === x.id));
+      }
+      setStore(next);
+      const first = next.pods.flatMap((p) => p.teams.filter((t) => t.mine).map((t) => ({ pod: p, team: t })))[0];
+      if (first && !next.pods.some((p) => p.key === sel.podKey)) setSel({ podKey: first.pod.key, teamId: first.team.id, fmt: first.pod.format });
+    } catch (e) { setUploadError(e.message); }
+    setUploading(false);
+  };
+  const removeFile = (id) => setStore((s) => ({ files: s.files.filter((f) => f.id !== id), pods: s.pods.filter((p) => p.fileId !== id) }));
+  const setUsername = (id, user) => setStore((s) => ({
+    files: s.files.map((f) => (f.id === id ? { ...f, username: user } : f)),
+    pods: s.pods.map((p) => (p.fileId === id ? flagMine([p], user)[0] : p)),
+  }));
+
+  // ------------------------------------------------------------------ derived structure
+  const podsByFmt = useMemo(() => ({ dk: store.pods.filter((p) => p.format === 'dk'), ud: store.pods.filter((p) => p.format === 'ud') }), [store.pods]);
+  const formatsPresent = useMemo(() => ['dk', 'ud'].filter((f) => podsByFmt[f].length), [podsByFmt]);
+  const files = useMemo(() => store.files.map((f) => {
+    const ps = store.pods.filter((p) => p.fileId === f.id);
+    return { ...f, podCount: ps.length, teamCount: ps.reduce((s, p) => s + p.teams.length, 0), mineCount: ps.reduce((s, p) => s + p.teams.filter((t) => t.mine).length, 0) };
+  }), [store]);
+  const myTeams = useMemo(() => store.pods.flatMap((pod) => { const mine = pod.teams.filter((t) => t.mine); return mine.map((t, i) => ({ pod, team: t, format: pod.format, nth: i + 1, of: mine.length })); }), [store.pods]);
+  const selEntry = myTeams.find((x) => x.pod.key === sel.podKey && x.team.id === sel.teamId) || myTeams.find((x) => x.format === sel.fmt) || myTeams[0] || null;
+  const fmtView = selEntry ? selEntry.format : (formatsPresent[0] || 'dk');
+  const selectTeam = (podKey, teamId) => { const e = myTeams.find((x) => x.pod.key === podKey && x.team.id === teamId); if (e) setSel({ podKey, teamId, fmt: e.format }); };
+  const setFmt = (f) => { const e = myTeams.find((x) => x.format === f); if (e) setSel({ podKey: e.pod.key, teamId: e.team.id, fmt: f }); };
+
+  // ------------------------------------------------------------------ portfolio runs (all pods of a format, light mode)
+  const sigFor = (fmt) => {
+    const pods = podsByFmt[fmt];
+    const body = pods.map((p) => p.key + p.k + p.lineup + p.teams.map((t) => t.id + (t.mine ? '*' : '') + t.players.join('.')).join('|')).join('~');
+    const p = settings.params;
+    return hash([body, JSON.stringify(settings.pPlay), JSON.stringify(settings.mean), fmt === 'dk' ? JSON.stringify(settings.actual) : '', p.portN, p.corrScale, p.volScale, U.meta.built, 'e2'].join('#'));
+  };
+  const settingsKey = JSON.stringify([settings.pPlay, settings.mean, settings.actual, settings.params.portN, settings.params.corrScale, settings.params.volScale]);
+  useEffect(() => {
+    const timers = [];
+    ['dk', 'ud'].forEach((fmt) => {
+      const pods = podsByFmt[fmt];
+      if (!pods.length) { if (portRef.current[fmt]) setPort((p) => { const q = { ...p }; delete q[fmt]; return q; }); return; }
+      const sig = sigFor(fmt);
+      if (portRef.current[fmt] && portRef.current[fmt].sig === sig) return;
+      timers.push(setTimeout(() => {
+        if (portJobs.current[fmt]) portJobs.current[fmt].cancel();
+        setPortStatus((s) => ({ ...s, [fmt]: { running: true, progress: 0.001 } }));
+        const data = buildPodsData(pods, fmt, settings, { groupByContest: true });
+        const job = startSim(data, engineSettings(fmt, settings, { n: settings.params.portN, light: true }), (pr) => setPortStatus((s) => ({ ...s, [fmt]: { running: true, progress: pr } })));
+        portJobs.current[fmt] = job;
+        job.promise.then((result) => {
+          if (portJobs.current[fmt] !== job) return;
+          setPort((p) => ({ ...p, [fmt]: { sig, result, labels: data.groups, at: Date.now() } }));
+          setPortStatus((s) => ({ ...s, [fmt]: { running: false, progress: 1 } }));
+        }).catch((e) => { if (portJobs.current[fmt] === job && e.message !== 'cancelled') { setError(e.message); setPortStatus((s) => ({ ...s, [fmt]: { running: false, progress: 0 } })); } });
+      }, 500));
+    });
+    return () => timers.forEach(clearTimeout);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [podsByFmt, settingsKey]);
+  useEffect(() => () => { Object.values(portJobs.current).forEach((j) => j && j.cancel()); }, []);
+
+  // ------------------------------------------------------------------ single-pod run for the selected team
+  const selKey = selEntry ? selEntry.pod.key + '|' + selEntry.team.id : null;
+  const podData = useMemo(() => (selEntry ? buildPodsData([selEntry.pod], selEntry.format, settings, { selected: selEntry.team.id }) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [selKey, JSON.stringify(settings.pPlay), store.pods]);
+  const viewData = useMemo(() => (podData ? { ...podData, teams: podData.pods[0].teams } : null), [podData]);
+  const slots = useMemo(() => (viewData ? teamSlots(viewData.teams) : {}), [viewData]);
+  const modified = !isDefault(settings);
+
+  useEffect(() => { setPodRun(null); setBaseRun(null); }, [selKey]);
+  useEffect(() => {
+    if (!podData) return undefined;
+    const t = setTimeout(() => {
+      if (podJob.current) podJob.current.cancel();
+      setPodProgress(0.001); setError(null);
+      const j = startSim(podData, engineSettings(selEntry.format, settings, { n: settings.params.n }), setPodProgress);
+      podJob.current = j;
+      j.promise.then((r) => { if (podJob.current === j) { setPodRun({ key: selKey, result: r }); setPodProgress(1); } })
+        .catch((e) => { if (podJob.current === j && e.message !== 'cancelled') { setError(e.message); setPodProgress(0); } });
+    }, 350);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [podData, settingsKey, settings.params.n]);
+  // baseline (default settings) for the "change vs. baseline" arrows, only when inputs were edited
+  useEffect(() => {
+    if (!podData || !modified || !podRun) { return undefined; }
+    const t = setTimeout(() => {
+      if (baseJob.current) baseJob.current.cancel();
+      const j = startSim(buildPodsData([selEntry.pod], selEntry.format, DEFAULT_SETTINGS, { selected: selEntry.team.id }), engineSettings(selEntry.format, { ...DEFAULT_SETTINGS }, { n: 30000 }));
+      baseJob.current = j;
+      j.promise.then((r) => { if (baseJob.current === j) setBaseRun({ key: selKey, result: r }); }).catch(() => {});
+    }, 1200);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selKey, modified, !!podRun]);
+  useEffect(() => () => { if (podJob.current) podJob.current.cancel(); if (baseJob.current) baseJob.current.cancel(); }, []);
+
+  const result = podRun && podRun.key === selKey ? podRun.result : null;
+  const baseline = modified && baseRun && baseRun.key === selKey ? baseRun.result : null;
+  const podRunning = podProgress > 0 && podProgress < 1;
+
+  // ------------------------------------------------------------------ inputs tab player list
+  const exposure = useMemo(() => {
+    const m = new Map();
+    store.pods.forEach((p) => p.teams.forEach((t) => { if (!t.mine) return; t.players.forEach((id) => { const e = m.get(id) || { dk: 0, ud: 0 }; e[p.format]++; m.set(id, e); }); }));
+    return m;
+  }, [store.pods]);
+  const inputPlayers = useMemo(() => {
+    const out = U.players.map((p) => ({ id: p.id, name: p.name, pos: p.pos, team: p.team, pDefault: p.p, mean: p.mean, pNote: p.pNote || '', custom: false, exposure: exposure.get(p.id) || { dk: 0, ud: 0 } }));
+    exposure.forEach((e, id) => { if (id.startsWith('x:')) { const p = getPlayer(id); out.push({ id, name: p.name, pos: p.pos, team: '', pDefault: 0, mean: 0, pNote: p.pNote, custom: true, exposure: e }); } });
+    return out;
+  }, [exposure]);
+
+  // ------------------------------------------------------------------ picker
+  const advMap = useMemo(() => {
+    const m = new Map();
+    ['dk', 'ud'].forEach((fmt) => {
+      const r = port[fmt] && port[fmt].result;
+      if (!r) return;
+      let i = 0;
+      podsByFmt[fmt].forEach((p) => p.teams.forEach((t) => { const tr = r.teams[i++]; if (tr && tr.name !== undefined) m.set(p.key + '|' + t.id, tr.pAdv); }));
+    });
+    return m;
+  }, [port, podsByFmt]);
+  const groupedOptions = useMemo(() => {
+    const g = new Map();
+    myTeams.filter((x) => x.format === fmtView).forEach((x) => { const k = x.pod.contestShort; if (!g.has(k)) g.set(k, []); g.get(k).push(x); });
+    return [...g.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  }, [myTeams, fmtView]);
+
+  const running = Object.values(portStatus).some((s) => s && s.running);
+  const nMine = myTeams.length;
+  const needsData = !selEntry;
+  const showPicker = POD_TABS.has(tab) && selEntry;
+
+  return (
+    <div className="app">
+      <div className="topbar">
+        <div>
+          <h1>Best Ball Pod Simulator · NFL Week 15, 2026</h1>
+          <div className="sub">{nMine ? `${nMine} of your teams · ${store.pods.length} pods · ${formatsPresent.map((f) => FORMATS[f].name).join(' + ')}` : 'Upload your DraftKings / Underdog pod CSVs to begin'} · projections as of Wed Dec 16</div>
+        </div>
+        <div className="status">
+          {modified && <span className="pill flag">custom inputs</span>}
+          {podRunning ? (<><span>Simulating pod…</span><div className="progress"><div style={{ width: `${podProgress * 100}%` }} /></div></>)
+            : running ? (<><span>Simulating portfolio…</span><div className="progress"><div style={{ width: `${Math.max(...Object.values(portStatus).map((s) => (s && s.running ? s.progress : 0))) * 100}%` }} /></div></>)
+              : result ? <span>{result.N.toLocaleString()} sims{result.pinnedCount ? ` · ${result.pinnedCount} scores locked` : ''}</span> : null}
+        </div>
+      </div>
+      <div className="tabs" role="tablist">
+        {TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className="tab" onClick={() => setTab(k)}>{l}</button>)}
+      </div>
+      {error && <div className="note">Simulation error: {error}</div>}
+      {storageWarn && <div className="note">Your uploads are too large to save in this browser's storage, so they won't survive a refresh. Remove files you no longer need.</div>}
+
+      {showPicker && (
+        <div className="picker">
+          {formatsPresent.length > 1 && <div className="seg" role="group" aria-label="Contest format">{formatsPresent.map((f) => <button key={f} aria-pressed={fmtView === f} onClick={() => setFmt(f)}>{FORMATS[f].name}</button>)}</div>}
+          <label>Team:{' '}
+            <select value={selKey} onChange={(e) => { const [pk, tid] = e.target.value.split('|'); selectTeam(pk, tid); }}>
+              {groupedOptions.map(([contest, list]) => (
+                <optgroup key={contest} label={contest}>
+                  {list.map((x) => { const v = advMap.get(x.pod.key + '|' + x.team.id); return <option key={x.team.id} value={x.pod.key + '|' + x.team.id}>pod {x.pod.podNo}{x.of > 1 ? ` · team ${x.nth} of ${x.of}` : ''} · {x.pod.size} teams, {x.pod.k === 1 ? 'winner' : `top ${x.pod.k}`} advance{x.pod.lineup === 'sf' ? ' · superflex' : ''}{v !== undefined ? ` · ${pct(v, 0)}` : ''}</option>; })}
+                </optgroup>
+              ))}
+            </select>
+          </label>
+          <span className="tiny">{selEntry.pod.contestShort} · pod {selEntry.pod.podNo}</span>
+        </div>
+      )}
+
+      {tab === 'portfolio' && (
+        <Portfolio store={{ files }} onFiles={onFiles} removeFile={removeFile} setUsername={setUsername} uploading={uploading} uploadError={uploadError}
+          fmt={fmtView} setFmt={setFmt} formatsPresent={formatsPresent} port={port[fmtView]} status={portStatus[fmtView]} entries={podsByFmt[fmtView]} selectTeam={selectTeam} goTo={setTab} />
+      )}
+      {POD_TABS.has(tab) && needsData && <div className="card">Upload a DraftKings or Underdog pods CSV on the <a href="#" onClick={(e) => { e.preventDefault(); setTab('portfolio'); }}>Portfolio</a> tab first.</div>}
+      {POD_TABS.has(tab) && !needsData && !result && !error && <div className="card">Simulating this pod…</div>}
+      {result && viewData && tab === 'overview' && <Overview data={viewData} result={result} baseline={baseline} slots={slots} goTo={setTab} />}
+      {result && viewData && tab === 'myteam' && <MyTeam data={viewData} result={result} settings={settings} setSettings={setSettings} />}
+      {result && viewData && tab === 'team' && <TeamView key={selKey} data={viewData} result={result} slots={slots} />}
+      {result && viewData && tab === 'leverage' && <Leverage key={selKey} data={viewData} result={result} slots={slots} />}
+      {result && viewData && tab === 'h2h' && <Matrix data={viewData} result={result} slots={slots} />}
+      {result && viewData && tab === 'slate' && <Slate key={selKey} data={viewData} result={result} slots={slots} />}
+      {tab === 'inputs' && <Editor players={inputPlayers} settings={settings} setSettings={setSettings} />}
+      {tab === 'about' && <About />}
+    </div>
+  );
+}

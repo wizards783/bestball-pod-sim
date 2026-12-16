@@ -1,0 +1,132 @@
+{
+  "_readme": "Manual judgement layer applied on top of scraped data. 'p' = probability the player is ACTIVE and plays a normal role. Edit freely, then re-run build_data.py. The app also lets you change any of these live.",
+  "p_play": {
+    "Jahmyr Gibbs": {
+      "p": 1.0,
+      "note": "Low ankle sprain. Manual override: treated as 100% (PropSims 50%; Campbell: 'early plan' is back this week)."
+    },
+    "CeeDee Lamb": {
+      "p": 1.0,
+      "note": "Not on the injury report [manual override]. Earlier: ankle, PropSims 71%."
+    },
+    "D'Andre Swift": {
+      "p": 0.85,
+      "note": "Knee. Full participant Tuesday; PropSims 74%."
+    },
+    "Bucky Irving": {
+      "p": 0.25,
+      "note": "Ankle + team-excused absence for personal reasons; did not practice Wed. Manual override: 25%."
+    },
+    "Tre Harris": {
+      "p": 0.5,
+      "note": "Back. Limited Mon/Tue, was inactive Wk14. Thursday game - answer known soon."
+    },
+    "Antonio Williams": {
+      "p": 0.45,
+      "note": "Meniscus procedure, missed 2 games, limited Wed. Dan Quinn: avoiding IR."
+    },
+    "Parker Washington": {
+      "p": 0.75,
+      "note": "AC sprain, missed 3 games; 'hope and expectation' he's ready (Garafolo)."
+    },
+    "Denzel Boston": {
+      "p": 0.35,
+      "note": "Concussion protocol; not expected to practice Wed."
+    },
+    "Quinshon Judkins": {
+      "p": 0.35,
+      "note": "Concussion protocol; not ready to practice Wed. Raheim Sanders led Wk14."
+    },
+    "Kayshon Boutte": {
+      "p": 0.2,
+      "note": "Hip; missed 3 straight, did not practice last week."
+    },
+    "Matthew Stafford": {
+      "p": 0.97,
+      "note": "UCL sprain, expected to play through it."
+    },
+    "Malik Willis": {
+      "p": 0.2,
+      "note": "On IR, not activated by last deadline; being evaluated. Kyle McCord has started 5 straight."
+    },
+    "Tyjae Spears": {
+      "p": 0.1,
+      "note": "IR, 'Week 15 eligible' but behind Pollard; no activation news."
+    },
+    "Davante Adams": {
+      "p": 0.03,
+      "note": "IR since Wk6. McVay: no plans to open practice window this week."
+    },
+    "Tyler Shough": {
+      "p": 0.0,
+      "note": "AC sprain. Kellen Moore does not expect him available; Rattler starting."
+    },
+    "Drake Maye": {
+      "p": 0.0,
+      "note": "Fractured fibula - ruled out by Vrabel (return ~2027-01-03)."
+    },
+    "Tucker Kraft": {
+      "p": 0.0,
+      "note": "Torn MCL, IR, season-ending surgery expected."
+    },
+    "Terry McLaurin": {
+      "p": 0.0,
+      "note": "IR - torn patellar tendon, season-ending."
+    },
+    "Puka Nacua": {
+      "p": 0.0,
+      "note": "IR - MCL surgery, 4-5 months."
+    },
+    "Jaxson Dart": {
+      "p": 0.0,
+      "note": "IR - meniscus surgery; Harbaugh: playoff return 'a stretch'."
+    },
+    "Kenny Gainwell": {
+      "p": 0.0,
+      "note": "IR, earliest return Week 17."
+    },
+    "Jaylin Noel": {
+      "p": 0.0,
+      "note": "IR - toe surgery, rest of season."
+    },
+    "Alec Pierce": {
+      "p": 0.0,
+      "note": "IR, not designated to return."
+    },
+    "Chimere Dike": {
+      "p": 0.0,
+      "note": "IR - shoulder surgery, season-ending."
+    },
+    "Michael Wilson": {
+      "p": 0.0,
+      "note": "IR - fractured vertebra, season-ending."
+    },
+    "AJ Brown": {
+      "p": 0.0,
+      "note": "IR - Patriots used final return designation; ineligible in regular season."
+    },
+    "Terrance Ferguson": {
+      "p": 0.0,
+      "note": "IR - McVay: will not be activated this season."
+    },
+    "Aaron Rodgers": {
+      "p": 0.0,
+      "note": "Not on an NFL roster (no team in Sleeper DB)."
+    },
+    "Darius Slayton": {
+      "p": 0.0,
+      "note": "Not on an NFL roster (no team in Sleeper DB)."
+    },
+    "Patrick Mahomes": {
+      "p": 0.82,
+      "note": "Hamstring; vowed to play, Rapoport: could play through it. (PropSims has 47% - looks too low.)"
+    },
+    "Javonte Williams": {
+      "p": 1.0,
+      "note": "Not on the injury report [manual override]. PropSims had him Questionable (68%)."
+    }
+  },
+  "_ctx_note": "Non-rostered players whose availability moves a rostered teammate's usage still come from PropSims/Sleeper status automatically.",
+  "round_up_threshold": 0.7,
+  "_round_note": "Any player whose chance to play is >= this value is treated as 100% active (original % is kept in his note)."
+}

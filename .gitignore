@@ -1,0 +1,29 @@
+# Claude Code local settings and session data
+.claude/
+
+# dependencies and build output
+node_modules/
+dist/
+pod_simulator.html
+
+# test build output
+test/.imp.out.mjs
+
+# raw third-party downloads (re-created by `npm run data:fetch`)
+data/raw/
+
+# personal exports
+*.xlsx
+/*.csv
+uploads/
+
+# python / editor / OS noise
+__pycache__/
+*.pyc
+.venv/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log
+
+README.md

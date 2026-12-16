@@ -218,3 +218,4 @@ tr.clickable:hover td, tr.sel td { background: var(--surface-2); }
 .sortable { cursor: pointer; white-space: nowrap; }
 
 .subtabs { align-self: flex-start; margin-bottom: 12px; }
+.linkbtn { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-decoration: underline; }

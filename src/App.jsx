@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { startSim } from './sim/runner.js';
 import { DEFAULT_SETTINGS, isDefault, teamSlots, pct } from './util.js';
 import { FORMATS, U, buildPodsData, engineSettings, getPlayer } from './lab/labData.js';
+import { checkForNewerData, ageHours, builtMs, STALE_HOURS } from './data/refresh.js';
 import { flagMine, importCsvText } from './lab/importCsv.js';
 import Portfolio from './components/Portfolio.jsx';
 import Overview from './components/Overview.jsx';
@@ -26,6 +27,19 @@ const POD_TABS = new Set(['pod']);
 const TABS = [['portfolio', 'Portfolio'], ['pod', 'Pod overview'], ['inputs', 'Inputs'], ['about', 'Method']];
 const SUBS = [['overview', 'Overview & roster'], ['leverage', 'Leverage'], ['h2h', 'Head-to-head'], ['slate', 'Slate']];
 
+function DataStamp({ dataMsg, onRefresh }) {
+  const when = new Date(builtMs()).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const age = ageHours();
+  const stale = age > STALE_HOURS;
+  return (
+    <span title="Projections, injury odds and lines are re-scraped on a schedule; the page checks for newer data when it loads.">
+      projections updated {when}{stale ? <> <span className="pill flag">{age < 48 ? `${Math.round(age)}h old` : `${Math.round(age / 24)}d old`}</span></> : null}
+      {' · '}<button type="button" className="linkbtn" onClick={onRefresh}>check for update</button>
+      {dataMsg ? <> · {dataMsg}</> : null}
+    </span>
+  );
+}
+
 export default function App() {
   const [tab, setTabRaw] = useState('portfolio');
   const [sub, setSub] = useState('overview');
@@ -43,6 +57,8 @@ export default function App() {
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState(null);
   const [storageWarn, setStorageWarn] = useState(false);
+  const [dataVer, setDataVer] = useState(0);        // bumps whenever newer projection data is swapped in
+  const [dataMsg, setDataMsg] = useState('');
   const portJobs = useRef({});
   const portRef = useRef(port);
   portRef.current = port;
@@ -54,6 +70,24 @@ export default function App() {
   useEffect(() => { save(K.settings, settings); }, [settings]);
   useEffect(() => { save(K.sel, sel); }, [sel]);
   useEffect(() => { save(K.res, port); }, [port]);
+
+  // ------------------------------------------------------------------ keep projections / injury odds fresh
+  const refreshData = async (force) => {
+    setDataMsg('checking for newer data…');
+    const r = await checkForNewerData({ force });
+    if (r.status === 'updated') { setDataVer((v) => v + 1); setDataMsg('updated just now'); }
+    else if (r.status === 'current') setDataMsg('already the latest published');
+    else if (r.status === 'failed') setDataMsg('could not check for updates');
+    else if (r.status === 'unavailable') setDataMsg(force ? 'updates only work on the hosted site' : '');
+    else setDataMsg('');
+  };
+  useEffect(() => {
+    refreshData(false);
+    const onVisible = () => { if (document.visibilityState === 'visible') refreshData(false); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // ------------------------------------------------------------------ uploads
   const onFiles = async (files) => {
@@ -100,7 +134,7 @@ export default function App() {
     const pods = podsByFmt[fmt];
     const body = pods.map((p) => p.key + p.k + p.lineup + p.teams.map((t) => t.id + (t.mine ? '*' : '') + t.players.join('.')).join('|')).join('~');
     const p = settings.params;
-    return hash([body, JSON.stringify(settings.pPlay), JSON.stringify(settings.mean), fmt === 'dk' ? JSON.stringify(settings.actual) : '', p.portN, p.corrScale, p.volScale, U.meta.built, 'e2'].join('#'));
+    return hash([body, JSON.stringify(settings.pPlay), JSON.stringify(settings.mean), fmt === 'dk' ? JSON.stringify(settings.actual) : '', p.portN, p.corrScale, p.volScale, U.meta.builtAt || U.meta.built, 'e2'].join('#'));
   };
   const settingsKey = JSON.stringify([settings.pPlay, settings.mean, settings.actual, settings.params.portN, settings.params.corrScale, settings.params.volScale]);
   useEffect(() => {
@@ -125,14 +159,14 @@ export default function App() {
     });
     return () => timers.forEach(clearTimeout);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [podsByFmt, settingsKey]);
+  }, [podsByFmt, settingsKey, dataVer]);
   useEffect(() => () => { Object.values(portJobs.current).forEach((j) => j && j.cancel()); }, []);
 
   // ------------------------------------------------------------------ single-pod run for the selected team
   const selKey = selEntry ? selEntry.pod.key + '|' + selEntry.team.id : null;
   const podData = useMemo(() => (selEntry ? buildPodsData([selEntry.pod], selEntry.format, settings, { selected: selEntry.team.id }) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [selKey, JSON.stringify(settings.pPlay), store.pods]);
+    [selKey, JSON.stringify(settings.pPlay), store.pods, dataVer]);
   const viewData = useMemo(() => (podData ? { ...podData, teams: podData.pods[0].teams } : null), [podData]);
   const slots = useMemo(() => (viewData ? teamSlots(viewData.teams) : {}), [viewData]);
   const modified = !isDefault(settings);
@@ -179,7 +213,7 @@ export default function App() {
     const out = U.players.map((p) => ({ id: p.id, name: p.name, pos: p.pos, team: p.team, pDefault: p.p, mean: p.mean, pNote: p.pNote || '', custom: false, exposure: exposure.get(p.id) || { dk: 0, ud: 0 } }));
     exposure.forEach((e, id) => { if (id.startsWith('x:')) { const p = getPlayer(id); out.push({ id, name: p.name, pos: p.pos, team: '', pDefault: 0, mean: 0, pNote: p.pNote, custom: true, exposure: e }); } });
     return out;
-  }, [exposure]);
+  }, [exposure, dataVer]);
 
   // ------------------------------------------------------------------ picker
   const advMap = useMemo(() => {
@@ -208,7 +242,7 @@ export default function App() {
       <div className="topbar">
         <div>
           <h1>Best Ball Pod Simulator · NFL Week 15, 2026</h1>
-          <div className="sub">{nMine ? `${nMine} of your teams · ${store.pods.length} pods · ${formatsPresent.map((f) => FORMATS[f].name).join(' + ')}` : 'Upload your DraftKings / Underdog pod CSVs to begin'} · projections as of Wed Dec 16</div>
+          <div className="sub">{nMine ? `${nMine} of your teams · ${store.pods.length} pods · ${formatsPresent.map((f) => FORMATS[f].name).join(' + ')}` : 'Upload your DraftKings / Underdog pod CSVs to begin'} · <DataStamp dataMsg={dataMsg} onRefresh={() => refreshData(true)} /></div>
         </div>
         <div className="status">
           {modified && <span className="pill flag">custom inputs</span>}

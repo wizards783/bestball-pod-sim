@@ -3,8 +3,7 @@
 //  - infers the user's username (the one that appears in every pod)
 //  - maps players onto the projection universe (Sleeper id when present, else by name/team/position),
 //    anything unmatched becomes an inactive "custom" player
-import { getPlayer, customId, norm, resolveName } from './labData.js';
-import universe from '../data/universe.json';
+import { getPlayer, customId, norm, resolveName, U } from './labData.js';
 
 // ---------------------------------------------------------------- CSV
 export function parseCsv(text) {
@@ -37,13 +36,16 @@ export function detectFormat(headers) {
 }
 
 // ---------------------------------------------------------------- player matching
-const byNorm = new Map();
-universe.players.forEach((p) => { const k = norm(p.name); if (!byNorm.has(k)) byNorm.set(k, []); byNorm.get(k).push(p); });
+let byNormFor = null, byNormMap = null;
+function byNormIndex() { // rebuilt when the universe is swapped
+  if (byNormFor !== U) { byNormMap = new Map(); U.players.forEach((p) => { const k = norm(p.name); if (!byNormMap.has(k)) byNormMap.set(k, []); byNormMap.get(k).push(p); }); byNormFor = U; }
+  return byNormMap;
+}
 const POSITIONS = new Set(['QB', 'RB', 'WR', 'TE']);
 
 function matchPlayer(name, pos, team, sleeperId) {
   if (sleeperId) { const hit = getPlayer(String(sleeperId)); if (hit && !hit.custom) return { id: hit.id, how: 'id' }; }
-  const cands = byNorm.get(norm(name));
+  const cands = byNormIndex().get(norm(name));
   if (cands && cands.length) {
     const score = (p) => (team && p.team === team ? 4 : 0) + (pos && POSITIONS.has(pos) && p.pos === pos ? 2 : 0) + p.mean / 1000;
     return { id: [...cands].sort((a, b) => score(b) - score(a))[0].id, how: 'name' };
@@ -52,7 +54,7 @@ function matchPlayer(name, pos, team, sleeperId) {
   if (team) {
     const toks = norm(name).split(' ');
     const last = toks[toks.length - 1], first = toks[0];
-    const same = universe.players.filter((p) => p.team === team && norm(p.name).split(' ').slice(-1)[0] === last && norm(p.name)[0] === first[0] && (!pos || !POSITIONS.has(pos) || p.pos === pos));
+    const same = U.players.filter((p) => p.team === team && norm(p.name).split(' ').slice(-1)[0] === last && norm(p.name)[0] === first[0] && (!pos || !POSITIONS.has(pos) || p.pos === pos));
     if (same.length === 1) return { id: same[0].id, how: 'alias' };
   }
   const r = resolveName(name);

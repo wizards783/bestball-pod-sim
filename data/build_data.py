@@ -16,10 +16,15 @@ import argparse
 import json
 import math
 import re
+import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from fetch_data import SEASON, WEEK  # noqa: E402  (single place to change the week)
 
 ROOT = Path(__file__).resolve().parent.parent
 RAW = ROOT / "data" / "raw"
@@ -224,6 +229,11 @@ def main():
     fox = parse_fox_odds((RAW / "fox_odds.txt").read_text(encoding="utf-8"))
     print(f"parsed: propsims rank {len(ps_rank)}, propsims dk {len(ps_dk)}, injury rows {len(ps_inj)}, "
           f"dk headings {len(dk_heads)}, fox games {len(fox)}")
+    # Refuse to publish a half-empty dataset (a source page moved, was blocked, or changed layout).
+    # The scheduled deploy catches this failure and keeps the last good universe.json instead.
+    for label, n, lo in (("propsims rankings", len(ps_rank), 60), ("propsims dk", len(ps_dk), 100), ("fox games", len(fox), 8)):
+        if n < lo:
+            sys.exit(f"ERROR: only {n} {label} rows parsed (expected at least {lo}); not overwriting universe.json")
 
     # ---- Sleeper universe
     uni = {}
@@ -239,6 +249,8 @@ def main():
             ppr=float(st["pts_ppr"]), dk_base=base, dk_bonus=bonus, dk=base + bonus, ud=ud_points(st),
             injbody=p.get("injury_body_part"))
     print("Sleeper players with projection:", len(uni))
+    if len(uni) < 200:
+        sys.exit(f"ERROR: only {len(uni)} Sleeper players with projections (expected 200+); not overwriting universe.json")
 
     # bonus model for PropSims PPR -> DK (quadratic fit per position on RotoWire data)
     bonus_fit = {}
@@ -404,7 +416,7 @@ def main():
         uni_out.append(d_)
     uni_path = out_path.parent / "universe.json"
     uni_path.write_text(json.dumps(dict(
-        meta=dict(built="2026-12-16", week=15, season=2026,
+        meta=dict(built=datetime.now(timezone.utc).strftime("%Y-%m-%d"), builtAt=datetime.now(timezone.utc).isoformat(timespec="seconds"), week=WEEK, season=SEASON,
                   formats=dict(dk="DraftKings best ball: PPR, +3 at 100 rush/rec yds and 300 pass yds, 20 rounds",
                                ud="Underdog best ball: half PPR, no bonuses, 18 rounds")),
         players=uni_out, boostDK=boost_dk, boostUD=boost_ud, games=fox), separators=(",", ":")), encoding="utf-8")

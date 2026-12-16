@@ -1,17 +1,34 @@
 // Player universe, name matching and engine-input construction for the Team Lab.
-import universe from '../data/universe.json';
+import bundled from '../data/universe.json';
 
-export const U = universe;
-export const BY_ID = new Map(universe.players.map((p) => [p.id, p]));
+// The player universe can be swapped at runtime (see data/refresh.js); everything below reads the live
+// bindings, so importers always see the current data.
+export let U = bundled;
+export let BY_ID = new Map();
+export let GAMES = [];
+const known = new Map(); // every player seen in any loaded universe, so saved rosters never lose a name
+let INDEX = [];
+export function setUniverse(u) {
+  U = u;
+  BY_ID = new Map(u.players.map((p) => [p.id, p]));
+  GAMES = u.games;
+  u.players.forEach((p) => known.set(p.id, p));
+  INDEX = u.players.map((p) => { const key = norm(p.name); return { p, key, toks: key.split(' ') }; });
+}
 
 // Players who aren't in the projection universe (cut, suspended, retired...) can still be added as inactive
 // roster spots. Their id encodes position + name so they survive a page refresh: x:WR:tyreek hill
 const titleCase = (s) => s.trim().replace(/\s+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 export const customId = (name, pos) => `x:${pos}:${titleCase(name)}`;
 const customCache = new Map();
+const droppedCache = new Map();
 export function getPlayer(id) {
   const hit = BY_ID.get(id);
   if (hit) return hit;
+  if (known.has(id)) { // dropped from the latest projections: keep him on rosters, but inactive
+    if (!droppedCache.has(id)) droppedCache.set(id, { ...known.get(id), p: 0, mean: 0, meanUD: 0, baseMean: 0, baseMeanUD: 0, pNote: 'Not in the latest projections - treated as inactive' });
+    return droppedCache.get(id);
+  }
   if (typeof id !== 'string' || !id.startsWith('x:')) return undefined;
   if (customCache.has(id)) return customCache.get(id);
   const [, pos, ...rest] = id.split(':');
@@ -19,8 +36,6 @@ export function getPlayer(id) {
   customCache.set(id, p);
   return p;
 }
-export const GAMES = universe.games;
-
 export const FORMATS = {
   dk: { key: 'dk', name: 'DraftKings', short: 'DK', rounds: 20, scoring: 'PPR · +3 bonus at 100 rush/rec yds and 300 pass yds', thresholds: [130, 150, 165, 180] },
   ud: { key: 'ud', name: 'Underdog', short: 'UD', rounds: 18, scoring: 'Half PPR · no yardage bonuses', thresholds: [110, 125, 140, 155] },
@@ -39,7 +54,6 @@ export function norm(n) {
     .filter(Boolean)
     .join(' ');
 }
-const INDEX = universe.players.map((p) => { const key = norm(p.name); return { p, key, toks: key.split(' ') }; });
 
 function lev(a, b) {
   const m = a.length, n = b.length;
@@ -91,7 +105,7 @@ export function resolveName(text) {
 export function buildPodsData(pods, fmt, settings, opts = {}) {
   const mk = fmt === 'ud' ? 'meanUD' : 'mean';
   const bk = fmt === 'ud' ? 'baseMeanUD' : 'baseMean';
-  const boostAll = fmt === 'ud' ? universe.boostUD : universe.boostDK;
+  const boostAll = fmt === 'ud' ? U.boostUD : U.boostDK;
   const rost = new Set();
   pods.forEach((p) => p.teams.forEach((t) => t.players.forEach((id) => rost.add(id))));
   const owners = new Map();
@@ -132,7 +146,7 @@ export function buildPodsData(pods, fmt, settings, opts = {}) {
     }
   }
   ctx.forEach((id) => players.push(rec(BY_ID.get(id), false)));
-  return { meta: { format: fmt, built: universe.meta.built }, players, boost, pods: podsOut, groups, games: universe.games };
+  return { meta: { format: fmt, built: U.meta.builtAt || U.meta.built }, players, boost, pods: podsOut, groups, games: U.games };
 }
 
 // Settings handed to the engine. Mean overrides are entered in DraftKings points; for Underdog they are scaled
@@ -145,3 +159,5 @@ export function engineSettings(fmt, settings, extra = {}) {
   }
   return { params: { ...settings.params, thresholds: FORMATS[fmt].thresholds, ...extra }, pPlay: settings.pPlay || {}, mean, actual: fmt === 'dk' ? settings.actual || {} : {} };
 }
+
+setUniverse(bundled);

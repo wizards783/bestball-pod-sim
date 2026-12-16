@@ -3,6 +3,10 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: [main]
+  # Re-scrape injury odds / projections / lines and redeploy. GitHub may delay scheduled runs by a few
+  # minutes (or more at busy times), and it pauses schedules on repos with no activity for 60 days.
+  schedule:
+    - cron: '17 */3 * * *'
   workflow_dispatch:
 
 permissions:
@@ -23,9 +27,27 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
       - run: npm ci
+      - run: pip install -r requirements.txt
+
+      # Pull fresh data. If any source is down, blocked, or changed layout, build_data.py aborts without
+      # touching src/data/universe.json and the site deploys with the last committed data instead.
+      - name: Refresh projections and injury data
+        id: refresh
+        continue-on-error: true
+        run: npm run data:refresh
+      - name: Note when the refresh fell back to committed data
+        if: steps.refresh.outcome == 'failure'
+        run: echo "::warning::Data refresh failed - deploying the data committed in src/data/universe.json"
+
       - run: npm test
       - run: npm run build
+      # standalone copy so pages that are already open can fetch newer data without a redeploy
+      - run: cp src/data/universe.json dist/universe.json
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

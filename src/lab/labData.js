@@ -120,7 +120,11 @@ const UD_PER_DK = { QB: 0.95, RB: 0.86, WR: 0.84, TE: 0.83 };
 export function withImport(p, fmt, imp) {
   if (!imp || !p) return p;
   const dk = imp.dk && imp.dk[p.id], ud = imp.ud && imp.ud[p.id];
-  if (!(dk > 0) && !(ud > 0)) return p;
+  if (!(dk > 0) && !(ud > 0)) {
+    // With a projections file loaded, a player it doesn't list (or lists at 0) is not expected to play.
+    if (p.p === 0) return p;
+    return { ...p, p: 0, pNote: `${p.pNote ? p.pNote + ' ' : ''}[not in your uploaded projections: treated as out, was ${Math.round(p.p * 100)}%]` };
+  }
   const ratio = UD_PER_DK[p.pos] || 0.84;   // only used if the file has just one of the two scoring columns
   const vDk = dk > 0 ? dk : ud / ratio, vUd = ud > 0 ? ud : dk * ratio;
   // Spread comes only from the file: the generic by-position curve at the projected level, with the upside then solved

@@ -59,9 +59,11 @@ const get = (d, id) => d.players.find((p) => p.id === id);
 assert.equal(get(withDk, B.id).mean, 22.4, 'DK pods use the DK column'); assert.equal(get(withUd, B.id).mean, 18.1, 'UD pods use the Half PPR column');
 assert.equal(get(withDk, quest.id).p, 1, 'questionable player with a projection -> 100%'); assert.ok(quest.p < 1);
 assert.match(get(withDk, quest.id).pNote, /uploaded projection/);
-assert.equal(get(withDk, out.id).p, 0, 'player with no projection keeps his own status (ruled out)');
-assert.equal(get(withDk, NONE.id).mean, get(base, NONE.id).mean, 'player not in the CSV is unchanged');
-assert.equal(get(withDk, NONE.id).p, get(base, NONE.id).p);
+assert.equal(get(withDk, out.id).p, 0, 'player listed at 0.0 -> out');
+assert.equal(get(withDk, NONE.id).p, 0, 'player not in the CSV is treated as out');
+assert.match(get(withDk, NONE.id).pNote, /not in your uploaded projections/);
+assert.equal(get(withUd, NONE.id).p, 0);
+assert.ok(get(base, NONE.id).p > 0, 'without the file he keeps his built-in odds');
 assert.equal(get(base, B.id).mean, B.mean, 'no import = built-in values');
 // ceilings reshape the upside (and only for players that have one); the mean is untouched
 const noCeil = { dk: imp.dk, ud: imp.ud };
@@ -71,7 +73,6 @@ assert.equal(get(flat, A.id).sigLo, sigmaDefault('QB', 31.5).lo, 'downside is th
 assert.notEqual(get(withDk, A.id).sigHi, A.sigHi, 'DK ceiling reshapes the DraftKings upside');
 assert.notEqual(get(withUd, A.id).sigHi, A.sigHi, 'FD ceiling reshapes the Underdog upside');
 assert.notEqual(get(withDk, A.id).sigHi, get(withUd, A.id).sigHi, 'DK and Underdog shapes differ (bonus backed out)');
-assert.equal(get(withDk, NONE.id).sigHi, NONE.sigHi, 'player without a ceiling is unchanged');
 assert.equal(get(withDk, A.id).mean, 31.5, 'ceiling does not move the mean');
 
 

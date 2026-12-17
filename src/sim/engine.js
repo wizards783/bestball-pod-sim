@@ -327,6 +327,9 @@ export function* runGen(model) {
   const binTop2 = light ? null : teams.map(() => new Float64Array(n * 4));
   const binScore = light ? null : teams.map(() => new Float64Array(n * 4));
   const ZC = 0.4307; // tercile cutoff
+  // portfolio leverage (both modes, cheap): for each player and outcome bin, how often it happened and the total number of
+  // my teams that advanced in those weeks -> expected advancers given the player sat / busted / middled / boomed
+  const pbCnt = new Float64Array(n * 4), pbAdv = new Float64Array(n * 4);
 
   const z = new Float64Array(n);
   const eps = new Float64Array(nu);
@@ -437,6 +440,7 @@ export function* runGen(model) {
     let c = 0;
     for (let a = 0; a < mineList.length; a++) c += adv[mineList[a]];
     advHist[c]++;
+    if (mineList.length) for (let i = 0; i < n; i++) { const k = i * 4 + bin[i]; pbCnt[k]++; pbAdv[k] += c; }
     for (let g = 0; g < nGroups; g++) { let cg = 0; const l = groupMine[g]; for (let a = 0; a < l.length; a++) cg += adv[l[a]]; groupHist[g][cg]++; }
     // player stats + leverage (full mode only)
     if (!light) {
@@ -452,7 +456,7 @@ export function* runGen(model) {
     if ((s + 1) % chunk === 0) yield (s + 1) / N;
   }
 
-  return summarize(model, { N, light, sum, sum2, totals, cutS, rankCnt, advCnt, h2h, startCnt, sumContrib, sumScore, playCnt, binCnt, binTop2, binScore, advHist, groupHist, mineList, groupMine });
+  return summarize(model, { N, light, sum, sum2, totals, cutS, rankCnt, advCnt, h2h, startCnt, sumContrib, sumScore, playCnt, binCnt, binTop2, binScore, advHist, groupHist, mineList, groupMine, pbCnt, pbAdv });
 }
 
 export function runSim(model, onProgress) {
@@ -479,7 +483,7 @@ export function poissonBinomial(ps) {
 }
 
 function summarize(model, acc) {
-  const { N, light, sum, sum2, totals, cutS, rankCnt, advCnt, h2h, startCnt, sumContrib, sumScore, playCnt, binCnt, binTop2, binScore, advHist, groupHist, mineList, groupMine } = acc;
+  const { N, light, sum, sum2, totals, cutS, rankCnt, advCnt, h2h, startCnt, sumContrib, sumScore, playCnt, binCnt, binTop2, binScore, advHist, groupHist, mineList, groupMine, pbCnt, pbAdv } = acc;
   const { teams, pods, sp, n } = model;
   const nT = teams.length;
 
@@ -493,6 +497,10 @@ function summarize(model, acc) {
     hist: Array.from(advHist, (v) => v / N),
     indep: poissonBinomial(mineList.map(pAdvT)),
     baseDist: poissonBinomial(mineList.map(baseT)),
+    lev: sp.map((p, i) => {
+      const cnt = [0, 1, 2, 3].map((b) => pbCnt[i * 4 + b]);
+      return { id: p.id, name: p.name, pos: p.pos, team: p.team, cnt: cnt.map((c) => c / N), adv: cnt.map((c, b) => (c >= 30 ? pbAdv[i * 4 + b] / c : null)) };
+    }),
     groups: groupMine.map((l, g) => ({
       group: g, nTeams: l.length,
       exp: l.reduce((s, t) => s + pAdvT(t), 0), baseline: l.reduce((s, t) => s + baseT(t), 0),

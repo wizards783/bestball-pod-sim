@@ -39,6 +39,16 @@ function check(file, text, expect) {
   const pf = light.portfolio;
   assert.ok(Math.abs(pf.hist.reduce((a, b) => a + b, 0) - 1) < 1e-9, 'advancing-count distribution sums to 1');
   assert.ok(Math.abs(pf.exp - light.teams.filter((t) => t.mine).reduce((s, t) => s + t.pAdv, 0)) < 1e-9, 'expected advancers = sum of my pAdv');
+  // portfolio leverage: expected advancers given each outcome bin must average back to the portfolio's expected advancers
+  let checked = 0;
+  pf.lev.forEach((e) => {
+    // bins seen fewer than 30 times are not reported (null); they can only account for that much missing mass
+    const missing = e.cnt.reduce((acc, c, b) => acc + (e.adv[b] === null ? c : 0), 0);
+    const m = e.cnt.reduce((acc, c, b) => acc + (e.adv[b] === null ? 0 : c * e.adv[b]), 0);
+    assert.ok(Math.abs(m - pf.exp) <= missing * pf.nTeams + 1e-6, `${e.name}: bins average to the portfolio expectation (${m} vs ${pf.exp})`);
+    if (missing < 0.01) checked++;
+  });
+  assert.ok(checked > 10, 'portfolio leverage has players with all four bins');
   console.log(`  portfolio: ${pf.nTeams} teams, expected to advance ${pf.exp.toFixed(2)} vs baseline ${pf.baseline.toFixed(2)} (${Date.now() - t0} ms, ${light.N} sims)`);
 
   // single pod, full detail
@@ -46,6 +56,18 @@ function check(file, text, expect) {
   const me = pod.teams.find((t) => t.mine);
   const one = buildPodsData([pod], fmt, SET, { selected: me.id });
   const full = runSim(buildModel(one, engineSettings(fmt, SET, {})));
+  // with one of my teams in the pod, the portfolio leverage is that team's own leverage (same draws, same bins)
+  {
+    const lightOne = runSim(buildModel(one, engineSettings(fmt, SET, { light: true })));
+    const mi = full.teams.findIndex((t) => t.mine);
+    let cmp = 0;
+    full.leverage[mi].forEach((e, i) => e.p2.forEach((v, b) => {
+      const w = lightOne.portfolio.lev[i].adv[b];
+      if (v === null || w === null) return;
+      assert.ok(Math.abs(v - w) < 1e-9, `${e.name} bin ${b}: portfolio ${w} vs team ${v}`); cmp++;
+    }));
+    assert.ok(cmp > 20, 'compared enough bins');
+  }
   const sum = full.teams.reduce((s, t) => s + t.pAdv, 0);
   assert.ok(Math.abs(sum - pod.k) < 1e-9, 'single pod advance probabilities sum to k');
   assert.equal(full.teams.filter((t) => t.isMe).length, 1, 'exactly one team flagged as you');

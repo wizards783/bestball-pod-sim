@@ -7,6 +7,7 @@ import { checkForNewerData, ageHours, builtMs, STALE_HOURS } from './data/refres
 import { runLiveCheck, nextCheckAt, loadLive, saveLive, emptyState, actualMaps, liveSummary } from './data/live.js';
 import { flagMine, importCsvText } from './lab/importCsv.js';
 import Portfolio from './components/Portfolio.jsx';
+import PortfolioLeverage from './components/PortfolioLeverage.jsx';
 import ProjImport from './components/ProjImport.jsx';
 import Overview from './components/Overview.jsx';
 import Leverage from './components/Leverage.jsx';
@@ -27,7 +28,7 @@ function loadSettings() {
 function hash(str) { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
 
 const POD_TABS = new Set(['pod']);
-const TABS = [['portfolio', 'Portfolio'], ['pod', 'Pod overview'], ['inputs', 'Inputs'], ['about', 'Method']];
+const TABS = [['portfolio', 'Portfolio'], ['pleverage', 'Portfolio leverage'], ['pod', 'Pod overview'], ['inputs', 'Inputs'], ['about', 'Method']];
 const SUBS = [['overview', 'Overview & roster'], ['leverage', 'Leverage'], ['h2h', 'Head-to-head'], ['slate', 'Slate']];
 
 function DataStamp({ dataMsg, onRefresh }) {
@@ -205,7 +206,7 @@ export default function App() {
     const pods = podsByFmt[fmt];
     const body = pods.map((p) => p.key + p.k + p.lineup + p.teams.map((t) => t.id + (t.mine ? '*' : '') + t.players.join('.')).join('|')).join('~');
     const p = settings.params;
-    return hash([body, JSON.stringify(settings.pPlay), JSON.stringify(fmt === 'dk' ? settings.mean : [settings.mean, settings.meanUD]), JSON.stringify(fmt === 'dk' ? simSettings.actual : simSettings.actualUD), p.portN, p.corrScale, p.volScale, U.meta.builtAt || U.meta.built, projImport ? projImport.at : 0, 'e3'].join('#'));
+    return hash([body, JSON.stringify(settings.pPlay), JSON.stringify(fmt === 'dk' ? settings.mean : [settings.mean, settings.meanUD]), JSON.stringify(fmt === 'dk' ? simSettings.actual : simSettings.actualUD), p.portN, p.corrScale, p.volScale, U.meta.builtAt || U.meta.built, projImport ? projImport.at : 0, 'e4'].join('#'));
   };
   const settingsKey = JSON.stringify([settings.pPlay, settings.mean, settings.meanUD, simSettings.actual, simSettings.actualUD, settings.params.portN, settings.params.corrScale, settings.params.volScale, projImport ? projImport.at : 0]);
   useEffect(() => {
@@ -349,6 +350,9 @@ export default function App() {
       {tab === 'portfolio' && (
         <Portfolio store={{ files }} onFiles={onFiles} removeFile={removeFile} setUsername={setUsername} uploading={uploading} uploadError={uploadError}
           fmt={fmtView} setFmt={setFmt} formatsPresent={formatsPresent} port={port[fmtView]} status={portStatus[fmtView]} entries={podsByFmt[fmtView]} selectTeam={selectTeam} goTo={setTab} />
+      )}
+      {tab === 'pleverage' && (
+        <PortfolioLeverage ports={port} status={portStatus} podsByFmt={podsByFmt} formatsPresent={formatsPresent} goTo={setTab} />
       )}
       {POD_TABS.has(tab) && needsData && <div className="card">Upload a DraftKings or Underdog pods CSV on the <a href="#" onClick={(e) => { e.preventDefault(); setTab('portfolio'); }}>Portfolio</a> tab first.</div>}
       {POD_TABS.has(tab) && !needsData && !result && !error && <div className="card">Simulating this pod…</div>}

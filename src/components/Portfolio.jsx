@@ -142,7 +142,7 @@ export default function Portfolio({ store, onFiles, removeFile, setUsername, upl
             <div className="kpi"><div className="l">Expected to advance</div><div className="v">{num(pf.exp)}</div><div className="d">{pct(pf.exp / pf.nTeams, 1)} of your teams · from the simulation</div></div>
             <div className="kpi"><div className="l">Baseline to advance</div><div className="v">{num(pf.baseline)}</div><div className="d">{pct(pf.baseline / pf.nTeams, 1)} · if every team were equally strong</div></div>
             <div className="kpi"><div className="l">Edge vs. baseline</div><div className="v"><Delta v={pf.exp - pf.baseline} /></div><div className="d">{(pf.exp / pf.baseline).toFixed(2)}× the baseline</div></div>
-            {udEv !== null && <div className="kpi"><div className="l">Underdog's own estimate</div><div className="v">{num(udEv)}</div><div className="d">sum of expected_advance_rate in the file</div></div>}
+            {udEv !== null && <div className="kpi"><div className="l">BBMDB's estimate</div><div className="v">{num(udEv)}</div><div className="d">sum of expected_advance_rate in the file</div></div>}
             <div className="kpi"><div className="l">At least one advances</div><div className="v">{dist.p0 < 0.0005 ? '>99.9%' : pct(1 - dist.p0, 1)}</div><div className="d">{dist.p0 < 0.0005 ? 'under 0.1%' : pct(dist.p0, 1)} chance of getting shut out</div></div>
           </div>
 

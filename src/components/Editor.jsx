@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { DEFAULT_SETTINGS } from '../util.js';
 import { GAMES } from '../lab/labData.js';
 
-export default function Editor({ players, settings, setSettings }) {
+export default function Editor({ players, settings, setSettings, liveFinal = {} }) {
   const [q, setQ] = useState('');
   const [scope, setScope] = useState('uncertain');
   const gameByTeam = useMemo(() => { const m = {}; GAMES.forEach((g) => { m[g.away] = g; m[g.home] = g; }); return m; }, []);
@@ -43,7 +43,7 @@ export default function Editor({ players, settings, setSettings }) {
       </div>
       <div className="card">
         <h2>Player inputs</h2>
-        <div className="cap"><b>Plays %</b>: chance he's active. <b>Proj</b>: mean DraftKings points if he plays (default blends RotoWire + PropSims; for Underdog it is scaled to half-PPR / no bonus automatically). <b>Actual</b>: lock in a final score once a game is over - the rest of the simulation conditions on it (including correlated teammates/opponents in the same game). Enter 0 for a player who didn't play. Actual scores are DraftKings points, so they lock in for DraftKings pods only.</div>
+        <div className="cap"><b>Plays %</b>: chance he's active. <b>Proj</b>: mean DraftKings points if he plays (default blends RotoWire + PropSims; for Underdog it is scaled to half-PPR / no bonus automatically). <b>Actual</b>: a final score the simulation treats as already played - the rest conditions on it (including correlated teammates/opponents in the same game). Final scores are locked automatically for both DraftKings and Underdog once a game ends (shown greyed as "NN.N final"). Type a DraftKings-points score here to override one, or 0 for a player who didn't play; typed scores apply to DraftKings pods only.</div>
         <div className="controls">
           <input type="search" placeholder="Search player or team…" value={q} onChange={(e) => setQ(e.target.value)} />
           <div className="seg" role="group">{[['uncertain', 'Uncertain & edited'], ['mine', 'On my teams'], ['all', 'All players']].map(([k, l]) => <button key={k} aria-pressed={scope === k} onClick={() => setScope(k)}>{l}</button>)}</div>
@@ -63,7 +63,7 @@ export default function Editor({ players, settings, setSettings }) {
                     <td className="tiny" style={{ whiteSpace: 'nowrap' }}>{p.exposure.dk ? `DK ${p.exposure.dk}` : ''}{p.exposure.dk && p.exposure.ud ? ' · ' : ''}{p.exposure.ud ? `UD ${p.exposure.ud}` : ''}</td>
                     <td className="num"><input type="number" min="0" max="100" step="5" value={Math.round(pv * 100)} onChange={(e) => upd('pPlay', p.id, e.target.value === '' ? null : Math.max(0, Math.min(100, +e.target.value)) / 100, p.pDefault)} style={settings.pPlay[p.id] !== undefined ? { borderColor: 'var(--accent)' } : null} /></td>
                     <td className="num">{!p.custom ? <input type="number" step="0.5" min="0" placeholder={p.mean.toFixed(1)} value={settings.mean[p.id] ?? ''} onChange={(e) => upd('mean', p.id, e.target.value === '' ? null : +e.target.value)} style={settings.mean[p.id] !== undefined ? { borderColor: 'var(--accent)' } : null} /> : <span className="tiny">–</span>}</td>
-                    <td className="num">{!p.custom ? <input type="number" step="0.1" min="0" placeholder="–" value={settings.actual[p.id] ?? ''} onChange={(e) => upd('actual', p.id, e.target.value === '' ? null : +e.target.value)} style={settings.actual[p.id] !== undefined ? { borderColor: 'var(--accent)' } : null} /> : null}</td>
+                    <td className="num">{!p.custom ? <input type="number" step="0.1" min="0" placeholder={liveFinal[p.id] !== undefined ? `${liveFinal[p.id]} final` : '–'} title={liveFinal[p.id] !== undefined ? 'Locked automatically from the final box score. Type a number to override (DraftKings points).' : undefined} value={settings.actual[p.id] ?? ''} onChange={(e) => upd('actual', p.id, e.target.value === '' ? null : +e.target.value)} style={settings.actual[p.id] !== undefined ? { borderColor: 'var(--accent)' } : null} /> : null}</td>
                     <td className="tiny" style={{ maxWidth: 340 }}>{p.pNote}</td>
                   </tr>
                 );

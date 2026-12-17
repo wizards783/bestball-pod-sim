@@ -7,7 +7,7 @@ dist/
 pod_simulator.html
 
 # test build output
-test/.imp.out.mjs
+test/.*.out.mjs
 
 # raw third-party downloads (re-created by `npm run data:fetch`)
 data/raw/
@@ -27,3 +27,7 @@ Thumbs.db
 *.log
 
 README.md
+
+# local test fixtures (sleeper/espn samples)
+test/fixtures/espn_scoreboard.json
+test/fixtures/sleeper_stats_sample.json

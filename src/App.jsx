@@ -3,6 +3,7 @@ import { startSim } from './sim/runner.js';
 import { DEFAULT_SETTINGS, isDefault, teamSlots, pct } from './util.js';
 import { FORMATS, U, buildPodsData, engineSettings, getPlayer } from './lab/labData.js';
 import { checkForNewerData, ageHours, builtMs, STALE_HOURS } from './data/refresh.js';
+import { runLiveCheck, nextCheckAt, loadLive, saveLive, emptyState, actualMaps, liveSummary } from './data/live.js';
 import { flagMine, importCsvText } from './lab/importCsv.js';
 import Portfolio from './components/Portfolio.jsx';
 import Overview from './components/Overview.jsx';
@@ -40,6 +41,21 @@ function DataStamp({ dataMsg, onRefresh }) {
   );
 }
 
+function LiveStamp({ live, msg, onCheck }) {
+  const sum = liveSummary(live);
+  const nxt = nextCheckAt(live || emptyState(U.meta.season, U.meta.week));
+  const fmtT = (t) => new Date(t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+  return (
+    <div className="sub" title="Once a kickoff window should be over, the page checks whether its games are final and locks in every player's actual score. Final scores you type on the Inputs tab take priority.">
+      {sum.total ? <>final scores locked: <b>{sum.final}</b> of {sum.total} games</> : 'final scores: not checked yet'}
+      {nxt !== null && nxt > Date.now() ? <> · next check ~{fmtT(nxt)}</> : null}
+      {nxt === null && sum.total ? <> · all games final</> : null}
+      {' · '}<button type="button" className="linkbtn" onClick={onCheck}>check now</button>
+      {msg ? <> · {msg}</> : null}
+    </div>
+  );
+}
+
 export default function App() {
   const [tab, setTabRaw] = useState('portfolio');
   const [sub, setSub] = useState('overview');
@@ -59,6 +75,10 @@ export default function App() {
   const [storageWarn, setStorageWarn] = useState(false);
   const [dataVer, setDataVer] = useState(0);        // bumps whenever newer projection data is swapped in
   const [dataMsg, setDataMsg] = useState('');
+  const [live, setLive] = useState(() => { const s = loadLive(); return s && s.week === U.meta.week ? s : null; }); // locked final scores
+  const [liveMsg, setLiveMsg] = useState('');
+  const liveRef = useRef(live); liveRef.current = live;
+  const liveFail = useRef(0);
   const portJobs = useRef({});
   const portRef = useRef(port);
   portRef.current = port;
@@ -88,6 +108,41 @@ export default function App() {
     return () => document.removeEventListener('visibilitychange', onVisible);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // ------------------------------------------------------------------ lock in final scores
+  // Games are only read once they should be over: ~4h after a kickoff group's last kickoff, then every 10 min
+  // until final, plus one re-pull 30 min after the whistle. Everything else is just a timer.
+  const runLive = async (force) => {
+    setLiveMsg('checking games…');
+    try {
+      const r = await runLiveCheck(liveRef.current, { force });
+      liveFail.current = 0;
+      if (r.status === 'otherweek') { setLiveMsg(force ? 'ESPN is showing a different week' : ''); return; }
+      liveRef.current = r.state; setLive(r.state); saveLive(r.state);
+      setLiveMsg(r.status === 'pulled' ? 'final scores updated' : (force ? 'no new final games' : ''));
+    } catch (e) { liveFail.current = Date.now(); setLiveMsg('score check failed, will retry'); }
+  };
+  useEffect(() => {
+    const due = () => {
+      const t = nextCheckAt(liveRef.current || emptyState(U.meta.season, U.meta.week));
+      return t === null ? null : Math.max(t, liveFail.current ? liveFail.current + 5 * 60000 : 0);
+    };
+    let timer = null;
+    const arm = () => {
+      clearTimeout(timer);
+      const t = due();
+      if (t === null) return;
+      timer = setTimeout(async () => { await runLive(false); arm(); }, Math.min(Math.max(t - Date.now(), 2000), 6 * 3600000));
+    };
+    const onVisible = () => { if (document.visibilityState === 'visible') { const t = due(); if (t !== null && t <= Date.now()) runLive(false).then(arm); else arm(); } };
+    arm();
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', onVisible); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dataVer]);
+  const liveMaps = useMemo(() => actualMaps(live), [live, dataVer]);
+  // what the simulator sees: auto-locked final scores, with your own typed-in scores taking priority (DraftKings)
+  const simSettings = useMemo(() => ({ ...settings, actual: { ...liveMaps.dk, ...settings.actual }, actualUD: liveMaps.ud }), [settings, liveMaps]);
 
   // ------------------------------------------------------------------ uploads
   const onFiles = async (files) => {
@@ -134,9 +189,9 @@ export default function App() {
     const pods = podsByFmt[fmt];
     const body = pods.map((p) => p.key + p.k + p.lineup + p.teams.map((t) => t.id + (t.mine ? '*' : '') + t.players.join('.')).join('|')).join('~');
     const p = settings.params;
-    return hash([body, JSON.stringify(settings.pPlay), JSON.stringify(settings.mean), fmt === 'dk' ? JSON.stringify(settings.actual) : '', p.portN, p.corrScale, p.volScale, U.meta.builtAt || U.meta.built, 'e2'].join('#'));
+    return hash([body, JSON.stringify(settings.pPlay), JSON.stringify(settings.mean), JSON.stringify(fmt === 'dk' ? simSettings.actual : simSettings.actualUD), p.portN, p.corrScale, p.volScale, U.meta.builtAt || U.meta.built, 'e2'].join('#'));
   };
-  const settingsKey = JSON.stringify([settings.pPlay, settings.mean, settings.actual, settings.params.portN, settings.params.corrScale, settings.params.volScale]);
+  const settingsKey = JSON.stringify([settings.pPlay, settings.mean, simSettings.actual, simSettings.actualUD, settings.params.portN, settings.params.corrScale, settings.params.volScale]);
   useEffect(() => {
     const timers = [];
     ['dk', 'ud'].forEach((fmt) => {
@@ -148,7 +203,7 @@ export default function App() {
         if (portJobs.current[fmt]) portJobs.current[fmt].cancel();
         setPortStatus((s) => ({ ...s, [fmt]: { running: true, progress: 0.001 } }));
         const data = buildPodsData(pods, fmt, settings, { groupByContest: true });
-        const job = startSim(data, engineSettings(fmt, settings, { n: settings.params.portN, light: true }), (pr) => setPortStatus((s) => ({ ...s, [fmt]: { running: true, progress: pr } })));
+        const job = startSim(data, engineSettings(fmt, simSettings, { n: settings.params.portN, light: true }), (pr) => setPortStatus((s) => ({ ...s, [fmt]: { running: true, progress: pr } })));
         portJobs.current[fmt] = job;
         job.promise.then((result) => {
           if (portJobs.current[fmt] !== job) return;
@@ -177,7 +232,7 @@ export default function App() {
     const t = setTimeout(() => {
       if (podJob.current) podJob.current.cancel();
       setPodProgress(0.001); setError(null);
-      const j = startSim(podData, engineSettings(selEntry.format, settings, { n: settings.params.n }), setPodProgress);
+      const j = startSim(podData, engineSettings(selEntry.format, simSettings, { n: settings.params.n }), setPodProgress);
       podJob.current = j;
       j.promise.then((r) => { if (podJob.current === j) { setPodRun({ key: selKey, result: r }); setPodProgress(1); } })
         .catch((e) => { if (podJob.current === j && e.message !== 'cancelled') { setError(e.message); setPodProgress(0); } });
@@ -243,12 +298,13 @@ export default function App() {
         <div>
           <h1>Best Ball Pod Simulator · NFL Week 15, 2026</h1>
           <div className="sub">{nMine ? `${nMine} of your teams · ${store.pods.length} pods · ${formatsPresent.map((f) => FORMATS[f].name).join(' + ')}` : 'Upload your DraftKings / Underdog pod CSVs to begin'} · <DataStamp dataMsg={dataMsg} onRefresh={() => refreshData(true)} /></div>
+          <LiveStamp live={live} msg={liveMsg} onCheck={() => runLive(true)} />
         </div>
         <div className="status">
           {modified && <span className="pill flag">custom inputs</span>}
           {podRunning ? (<><span>Simulating pod…</span><div className="progress"><div style={{ width: `${podProgress * 100}%` }} /></div></>)
             : running ? (<><span>Simulating portfolio…</span><div className="progress"><div style={{ width: `${Math.max(...Object.values(portStatus).map((s) => (s && s.running ? s.progress : 0))) * 100}%` }} /></div></>)
-              : result ? <span>{result.N.toLocaleString()} sims{result.pinnedCount ? ` · ${result.pinnedCount} scores locked` : ''}</span> : null}
+              : result ? <span>{result.N.toLocaleString()} sims{result.pinnedCount ? ` · ${result.pinnedCount} player score${result.pinnedCount === 1 ? '' : 's'} locked` : ''}</span> : null}
         </div>
       </div>
       <div className="tabs" role="tablist">
@@ -288,7 +344,7 @@ export default function App() {
       {result && viewData && tab === 'pod' && sub === 'leverage' && <Leverage key={selKey} data={viewData} result={result} slots={slots} />}
       {result && viewData && tab === 'pod' && sub === 'h2h' && <Matrix data={viewData} result={result} slots={slots} />}
       {result && viewData && tab === 'pod' && sub === 'slate' && <Slate key={selKey} data={viewData} result={result} slots={slots} />}
-      {tab === 'inputs' && <Editor players={inputPlayers} settings={settings} setSettings={setSettings} />}
+      {tab === 'inputs' && <Editor players={inputPlayers} settings={settings} setSettings={setSettings} liveFinal={liveMaps.dk} />}
       {tab === 'about' && <About />}
     </div>
   );

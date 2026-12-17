@@ -150,14 +150,15 @@ export function buildPodsData(pods, fmt, settings, opts = {}) {
 }
 
 // Settings handed to the engine. Mean overrides are entered in DraftKings points; for Underdog they are scaled
-// by that player's UD/DK ratio. Pinned actual scores only exist in DraftKings points.
+// by that player's UD/DK ratio. Pinned actual scores are in each format's own points (settings.actual for
+// DraftKings, settings.actualUD for Underdog).
 export function engineSettings(fmt, settings, extra = {}) {
   let mean = settings.mean || {};
   if (fmt === 'ud') {
     mean = {};
     for (const [id, v] of Object.entries(settings.mean || {})) { const p = BY_ID.get(id); if (p && p.mean > 0) mean[id] = v * (p.meanUD / p.mean); }
   }
-  return { params: { ...settings.params, thresholds: FORMATS[fmt].thresholds, ...extra }, pPlay: settings.pPlay || {}, mean, actual: fmt === 'dk' ? settings.actual || {} : {} };
+  return { params: { ...settings.params, thresholds: FORMATS[fmt].thresholds, ...extra }, pPlay: settings.pPlay || {}, mean, actual: (fmt === 'dk' ? settings.actual : settings.actualUD) || {} };
 }
 
 setUniverse(bundled);

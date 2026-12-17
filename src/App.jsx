@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { startSim } from './sim/runner.js';
 import { DEFAULT_SETTINGS, isDefault, teamSlots, pct } from './util.js';
-import { FORMATS, U, buildPodsData, engineSettings, getPlayer } from './lab/labData.js';
+import { FORMATS, U, buildPodsData, engineSettings, getPlayer, withImport } from './lab/labData.js';
+import { parseProjectionsCsv, loadProjImport, saveProjImport, impView } from './lab/projCsv.js';
 import { checkForNewerData, ageHours, builtMs, STALE_HOURS } from './data/refresh.js';
 import { runLiveCheck, nextCheckAt, loadLive, saveLive, emptyState, actualMaps, liveSummary } from './data/live.js';
 import { flagMine, importCsvText } from './lab/importCsv.js';
 import Portfolio from './components/Portfolio.jsx';
+import ProjImport from './components/ProjImport.jsx';
 import Overview from './components/Overview.jsx';
 import Leverage from './components/Leverage.jsx';
 import Matrix from './components/Matrix.jsx';
@@ -77,6 +79,9 @@ export default function App() {
   const [dataMsg, setDataMsg] = useState('');
   const [live, setLive] = useState(() => { const s = loadLive(); return s && s.week === U.meta.week ? s : null; }); // locked final scores
   const [liveMsg, setLiveMsg] = useState('');
+  const [projImport, setProjImport] = useState(loadProjImport);   // your own projections CSV (browser-only)
+  const [projError, setProjError] = useState(null);
+  const [projBusy, setProjBusy] = useState(false);
   const liveRef = useRef(live); liveRef.current = live;
   const liveFail = useRef(0);
   const portJobs = useRef({});
@@ -143,7 +148,17 @@ export default function App() {
   }, [dataVer]);
   const liveMaps = useMemo(() => actualMaps(live), [live, dataVer]);
   // what the simulator sees: auto-locked final scores, with your own typed-in scores taking priority (DraftKings)
-  const simSettings = useMemo(() => ({ ...settings, actual: { ...liveMaps.dk, ...settings.actual }, actualUD: { ...liveMaps.ud, ...settings.actualUD } }), [settings, liveMaps]);
+  const simSettings = useMemo(() => ({ ...settings, actual: { ...liveMaps.dk, ...settings.actual }, actualUD: { ...liveMaps.ud, ...settings.actualUD }, projImport: impView(projImport) }), [settings, liveMaps, projImport]);
+  const onProjFile = async (file) => {
+    setProjBusy(true); setProjError(null);
+    try {
+      const parsed = parseProjectionsCsv(await file.text(), file.name);
+      if (!parsed.counts.players) throw new Error('No players with a projection above 0 were found in that file.');
+      setProjImport(parsed); if (!saveProjImport(parsed)) setProjError('Loaded, but it is too large to remember after a refresh.');
+    } catch (e) { setProjError(e.message); }
+    setProjBusy(false);
+  };
+  const clearProj = () => { setProjImport(null); saveProjImport(null); setProjError(null); };
 
   // ------------------------------------------------------------------ uploads
   const onFiles = async (files) => {
@@ -190,9 +205,9 @@ export default function App() {
     const pods = podsByFmt[fmt];
     const body = pods.map((p) => p.key + p.k + p.lineup + p.teams.map((t) => t.id + (t.mine ? '*' : '') + t.players.join('.')).join('|')).join('~');
     const p = settings.params;
-    return hash([body, JSON.stringify(settings.pPlay), JSON.stringify(fmt === 'dk' ? settings.mean : [settings.mean, settings.meanUD]), JSON.stringify(fmt === 'dk' ? simSettings.actual : simSettings.actualUD), p.portN, p.corrScale, p.volScale, U.meta.builtAt || U.meta.built, 'e2'].join('#'));
+    return hash([body, JSON.stringify(settings.pPlay), JSON.stringify(fmt === 'dk' ? settings.mean : [settings.mean, settings.meanUD]), JSON.stringify(fmt === 'dk' ? simSettings.actual : simSettings.actualUD), p.portN, p.corrScale, p.volScale, U.meta.builtAt || U.meta.built, projImport ? projImport.at : 0, 'e3'].join('#'));
   };
-  const settingsKey = JSON.stringify([settings.pPlay, settings.mean, settings.meanUD, simSettings.actual, simSettings.actualUD, settings.params.portN, settings.params.corrScale, settings.params.volScale]);
+  const settingsKey = JSON.stringify([settings.pPlay, settings.mean, settings.meanUD, simSettings.actual, simSettings.actualUD, settings.params.portN, settings.params.corrScale, settings.params.volScale, projImport ? projImport.at : 0]);
   useEffect(() => {
     const timers = [];
     ['dk', 'ud'].forEach((fmt) => {
@@ -203,7 +218,7 @@ export default function App() {
       timers.push(setTimeout(() => {
         if (portJobs.current[fmt]) portJobs.current[fmt].cancel();
         setPortStatus((s) => ({ ...s, [fmt]: { running: true, progress: 0.001 } }));
-        const data = buildPodsData(pods, fmt, settings, { groupByContest: true });
+        const data = buildPodsData(pods, fmt, simSettings, { groupByContest: true });
         const job = startSim(data, engineSettings(fmt, simSettings, { n: settings.params.portN, light: true }), (pr) => setPortStatus((s) => ({ ...s, [fmt]: { running: true, progress: pr } })));
         portJobs.current[fmt] = job;
         job.promise.then((result) => {
@@ -220,12 +235,12 @@ export default function App() {
 
   // ------------------------------------------------------------------ single-pod run for the selected team
   const selKey = selEntry ? selEntry.pod.key + '|' + selEntry.team.id : null;
-  const podData = useMemo(() => (selEntry ? buildPodsData([selEntry.pod], selEntry.format, settings, { selected: selEntry.team.id }) : null),
+  const podData = useMemo(() => (selEntry ? buildPodsData([selEntry.pod], selEntry.format, simSettings, { selected: selEntry.team.id }) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [selKey, JSON.stringify(settings.pPlay), store.pods, dataVer]);
+    [selKey, JSON.stringify(settings.pPlay), store.pods, dataVer, projImport]);
   const viewData = useMemo(() => (podData ? { ...podData, teams: podData.pods[0].teams } : null), [podData]);
   const slots = useMemo(() => (viewData ? teamSlots(viewData.teams) : {}), [viewData]);
-  const modified = !isDefault(settings);
+  const modified = !isDefault(settings) || !!projImport;   // an uploaded projections file counts as a change vs. the built-in data
 
   useEffect(() => { setPodRun(null); setBaseRun(null); }, [selKey]);
   useEffect(() => {
@@ -266,10 +281,11 @@ export default function App() {
     return m;
   }, [store.pods]);
   const inputPlayers = useMemo(() => {
-    const out = U.players.map((p) => ({ id: p.id, name: p.name, pos: p.pos, team: p.team, pDefault: p.p, mean: p.mean, meanUD: p.meanUD, pNote: p.pNote || '', custom: false, exposure: exposure.get(p.id) || { dk: 0, ud: 0 } }));
+    const imp = impView(projImport);
+    const out = U.players.map((q) => { const p = withImport(q, 'dk', imp); return { id: p.id, name: p.name, pos: p.pos, team: p.team, pDefault: p.p, mean: p.mean, meanUD: p.meanUD, pNote: p.pNote || '', custom: false, exposure: exposure.get(p.id) || { dk: 0, ud: 0 } }; });
     exposure.forEach((e, id) => { if (id.startsWith('x:')) { const p = getPlayer(id); out.push({ id, name: p.name, pos: p.pos, team: '', pDefault: 0, mean: 0, meanUD: 0, pNote: p.pNote, custom: true, exposure: e }); } });
     return out;
-  }, [exposure, dataVer]);
+  }, [exposure, dataVer, projImport]);
 
   // ------------------------------------------------------------------ picker
   const advMap = useMemo(() => {
@@ -345,6 +361,7 @@ export default function App() {
       {result && viewData && tab === 'pod' && sub === 'leverage' && <Leverage key={selKey} data={viewData} result={result} slots={slots} />}
       {result && viewData && tab === 'pod' && sub === 'h2h' && <Matrix data={viewData} result={result} slots={slots} />}
       {result && viewData && tab === 'pod' && sub === 'slate' && <Slate key={selKey} data={viewData} result={result} slots={slots} />}
+      {tab === 'inputs' && <ProjImport imp={projImport} error={projError} busy={projBusy} onFile={onProjFile} onClear={clearProj} />}
       {tab === 'inputs' && <Editor players={inputPlayers} settings={settings} setSettings={setSettings} liveFinal={liveMaps} />}
       {tab === 'about' && <About />}
     </div>

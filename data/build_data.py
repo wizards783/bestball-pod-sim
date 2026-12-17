@@ -416,11 +416,12 @@ def main():
         uni_out.append(d_)
     uni_path = out_path.parent / "universe.json"
     uni_path.write_text(json.dumps(dict(
-        meta=dict(built=datetime.now(timezone.utc).strftime("%Y-%m-%d"), builtAt=datetime.now(timezone.utc).isoformat(timespec="seconds"), week=WEEK, season=SEASON,
+        meta=dict(sigFit={k: dict(lo=[round(float(x), 3) for x in v[0]], hi=[round(float(x), 3) for x in v[1]]) for k, v in fits.items()},
+                  built=datetime.now(timezone.utc).strftime("%Y-%m-%d"), builtAt=datetime.now(timezone.utc).isoformat(timespec="seconds"), week=WEEK, season=SEASON,
                   formats=dict(dk="DraftKings best ball: PPR, +3 at 100 rush/rec yds and 300 pass yds, 20 rounds",
                                ud="Underdog best ball: half PPR, no bonuses, 18 rounds")),
         players=uni_out, boostDK=boost_dk, boostUD=boost_ud, games=fox), separators=(",", ":")), encoding="utf-8")
-    print("wrote", uni_path.relative_to(ROOT), f"({uni_path.stat().st_size/1024:.0f} KB, {len(uni_out)} players)")
+    print("wrote", uni_path.relative_to(ROOT) if uni_path.is_relative_to(ROOT) else uni_path, f"({uni_path.stat().st_size/1024:.0f} KB, {len(uni_out)} players)")
 
 
 if __name__ == "__main__":

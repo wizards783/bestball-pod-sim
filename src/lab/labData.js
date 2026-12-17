@@ -1,5 +1,6 @@
 // Player universe, name matching and engine-input construction for the Team Lab.
 import bundled from '../data/universe.json';
+import { sigHiForCeiling, sigHiFromFdCeiling } from './shape.js';
 
 // The player universe can be swapped at runtime (see data/refresh.js); everything below reads the live
 // bindings, so importers always see the current data.
@@ -99,6 +100,51 @@ export function resolveName(text) {
   return { match: null, suggestions: (pref.length ? pref : scored.map((s) => s.p)).slice(0, 4) };
 }
 
+// ---------------------------------------------------------------- imported projections
+// imp = { dk: {id: DK pts}, ud: {id: half-PPR pts} } from the projections CSV (see projCsv.js). A player who has a
+// projection becomes that projection (shape included, see below), and is treated as 100% to play. If the CSV only has one of the two columns,
+// the other format uses it scaled by a typical UD/DK ratio for his position. Ceilings (average of the top 25% of outcomes) reshape his
+// upside: sigHi is solved so the shape keeps the projection as its mean and hits the ceiling (see shape.js).
+// Generic spread by level: sigma = a + b * ln(mean), per position (the fit build_data.py makes across all players;
+// it emits the current coefficients as meta.sigFit). Imported players use this instead of their built-in shape.
+const SIG_FIT = {
+  QB: { lo: [2.253, -0.592], hi: [0.99, -0.219] }, RB: { lo: [2.231, -0.536], hi: [1.271, -0.275] },
+  WR: { lo: [3.321, -0.857], hi: [1.317, -0.278] }, TE: { lo: [3.225, -0.851], hi: [1.346, -0.298] },
+};
+export function sigmaDefault(pos, mean) {
+  const f = ((U.meta && U.meta.sigFit) || SIG_FIT)[pos] || SIG_FIT.WR;
+  const x = Math.log(Math.max(mean, 0.8));
+  return { lo: Math.min(1.7, Math.max(0.25, f.lo[0] + f.lo[1] * x)), hi: Math.min(1.3, Math.max(0.25, f.hi[0] + f.hi[1] * x)) };
+}
+const UD_PER_DK = { QB: 0.95, RB: 0.86, WR: 0.84, TE: 0.83 };
+export function withImport(p, fmt, imp) {
+  if (!imp || !p) return p;
+  const dk = imp.dk && imp.dk[p.id], ud = imp.ud && imp.ud[p.id];
+  if (!(dk > 0) && !(ud > 0)) return p;
+  const ratio = UD_PER_DK[p.pos] || 0.84;   // only used if the file has just one of the two scoring columns
+  const vDk = dk > 0 ? dk : ud / ratio, vUd = ud > 0 ? ud : dk * ratio;
+  // Spread comes only from the file: the generic by-position curve at the projected level, with the upside then solved
+  // from the ceiling when the file has one. (Nothing about the player's built-in projection or shape is carried over.)
+  const newM = fmt === 'ud' ? vUd : vDk;
+  const dflt = sigmaDefault(p.pos, newM);
+  const sigLo = dflt.lo;
+  let sigHi = dflt.hi;
+  // upside from the ceiling columns: DK ceiling -> DraftKings shape; FD ceiling (bonus removed) -> Underdog shape
+  if (fmt === 'ud') {
+    const fd = imp.fdCeil && imp.fdCeil[p.id];
+    if (fd > 0 && ud > 0) {
+      const fp = imp.fdProj && imp.fdProj[p.id];
+      const r = sigHiFromFdCeiling(p.pos, vUd, fd, sigLo, fp > 0 ? fp - vUd : null);
+      if (r) sigHi = r.sHi;
+    }
+  } else {
+    const c = imp.dkCeil && imp.dkCeil[p.id];
+    if (c > 0 && dk > 0) { const s2 = sigHiForCeiling(vDk, c, sigLo); if (s2 !== null) sigHi = s2; }
+  }
+  const note = p.p < 1 ? `${p.pNote ? p.pNote + ' ' : ''}[your uploaded projection: treated as 100% to play, was ${Math.round(p.p * 100)}%]` : p.pNote;
+  return { ...p, mean: vDk, baseMean: vDk, meanUD: vUd, baseMeanUD: vUd, sigLo, sigHi, p: 1, pNote: note };
+}
+
 // ---------------------------------------------------------------- engine input
 // pods: normalised pods from the CSV import ({id,k,lineup,teams:[{id,user,mine,players}]}).
 // opts.selected: team id to flag as "you" (pod views).  Returns the data object engine.js expects.
@@ -106,6 +152,8 @@ export function buildPodsData(pods, fmt, settings, opts = {}) {
   const mk = fmt === 'ud' ? 'meanUD' : 'mean';
   const bk = fmt === 'ud' ? 'baseMeanUD' : 'baseMean';
   const boostAll = fmt === 'ud' ? U.boostUD : U.boostDK;
+  const imp = settings.projImport || null;
+  const view = (p) => withImport(p, fmt, imp);
   const rost = new Set();
   pods.forEach((p) => p.teams.forEach((t) => t.players.forEach((id) => rost.add(id))));
   const owners = new Map();
@@ -130,7 +178,7 @@ export function buildPodsData(pods, fmt, settings, opts = {}) {
     };
   });
   const rec = (p, rostered) => ({ id: p.id, name: p.name, pos: p.pos, team: p.team, game: p.game, opp: p.opp, home: p.home, depth: p.depth, mean: p[mk], baseMean: p[bk], sigLo: p.sigLo, sigHi: p.sigHi, p: p.p, pDefault: p.p, pNote: p.pNote || '', rostered, ownedBy: rostered ? (owners.get(p.id) || []) : [], custom: !!p.custom });
-  const players = [...rost].map((id) => rec(getPlayer(id), true));
+  const players = [...rost].map((id) => rec(view(getPlayer(id)), true));
   const boost = {};
   const ctx = new Set();
   const pOv = settings.pPlay || {};
@@ -140,12 +188,12 @@ export function buildPodsData(pods, fmt, settings, opts = {}) {
     if (!any) continue;
     boost[src] = f;
     if (!rost.has(src)) {
-      const sp = BY_ID.get(src);
+      const sp = view(BY_ID.get(src));
       const eff = pOv[src] !== undefined ? pOv[src] : sp.p;
       if (sp.p > 0 && (eff < 1 || sp.p < 1)) ctx.add(src);
     }
   }
-  ctx.forEach((id) => players.push(rec(BY_ID.get(id), false)));
+  ctx.forEach((id) => players.push(rec(view(BY_ID.get(id)), false)));
   return { meta: { format: fmt, built: U.meta.builtAt || U.meta.built }, players, boost, pods: podsOut, groups, games: U.games };
 }
 

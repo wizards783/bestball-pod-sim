@@ -7,10 +7,11 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "esbuild test/imp.entry.mjs --bundle --platform=node --format=esm --outfile=test/.imp.out.mjs --log-level=error && node test/.imp.out.mjs && esbuild test/live.entry.mjs --bundle --platform=node --format=esm --outfile=test/.live.out.mjs --log-level=error && node test/.live.out.mjs",
+    "test": "esbuild test/imp.entry.mjs --bundle --platform=node --format=esm --outfile=test/.imp.out.mjs --log-level=error && node test/.imp.out.mjs && esbuild test/live.entry.mjs --bundle --platform=node --format=esm --outfile=test/.live.out.mjs --log-level=error && node test/.live.out.mjs && esbuild test/proj.entry.mjs --bundle --platform=node --format=esm --outfile=test/.proj.out.mjs --log-level=error && node test/.proj.out.mjs && esbuild test/shape.entry.mjs --bundle --platform=node --format=esm --outfile=test/.shape.out.mjs --log-level=error && node test/.shape.out.mjs",
     "data:fetch": "python data/fetch_data.py",
     "data:build": "python data/build_data.py",
-    "data:refresh": "python data/fetch_data.py && python data/build_data.py"
+    "data:refresh": "python data/fetch_data.py && python data/build_data.py",
+    "data:bonus": "python data/calibrate_bonus.py"
   },
   "dependencies": {
     "react": "^19.0.0",

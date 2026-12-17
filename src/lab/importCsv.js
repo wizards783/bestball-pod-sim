@@ -43,7 +43,7 @@ function byNormIndex() { // rebuilt when the universe is swapped
 }
 const POSITIONS = new Set(['QB', 'RB', 'WR', 'TE']);
 
-function matchPlayer(name, pos, team, sleeperId) {
+export function matchPlayer(name, pos, team, sleeperId) {
   if (sleeperId) { const hit = getPlayer(String(sleeperId)); if (hit && !hit.custom) return { id: hit.id, how: 'id' }; }
   const cands = byNormIndex().get(norm(name));
   if (cands && cands.length) {

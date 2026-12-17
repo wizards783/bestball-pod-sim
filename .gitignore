@@ -27,7 +27,3 @@ Thumbs.db
 *.log
 
 README.md
-
-# local test fixtures (sleeper/espn samples)
-test/fixtures/espn_scoreboard.json
-test/fixtures/sleeper_stats_sample.json

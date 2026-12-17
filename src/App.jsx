@@ -119,7 +119,8 @@ export default function App() {
       liveFail.current = 0;
       if (r.status === 'otherweek') { setLiveMsg(force ? 'ESPN is showing a different week' : ''); return; }
       liveRef.current = r.state; setLive(r.state); saveLive(r.state);
-      setLiveMsg(r.status === 'pulled' ? 'final scores updated' : (force ? 'no new final games' : ''));
+      const wait = r.waiting ? `${r.waiting} final game${r.waiting === 1 ? '' : 's'} waiting on stats, rechecking` : '';
+      setLiveMsg(r.status === 'pulled' ? ['final scores updated', wait].filter(Boolean).join(' · ') : r.status === 'waiting' ? wait : (force ? 'no new final games' : ''));
     } catch (e) { liveFail.current = Date.now(); setLiveMsg('score check failed, will retry'); }
   };
   useEffect(() => {
@@ -142,7 +143,7 @@ export default function App() {
   }, [dataVer]);
   const liveMaps = useMemo(() => actualMaps(live), [live, dataVer]);
   // what the simulator sees: auto-locked final scores, with your own typed-in scores taking priority (DraftKings)
-  const simSettings = useMemo(() => ({ ...settings, actual: { ...liveMaps.dk, ...settings.actual }, actualUD: liveMaps.ud }), [settings, liveMaps]);
+  const simSettings = useMemo(() => ({ ...settings, actual: { ...liveMaps.dk, ...settings.actual }, actualUD: { ...liveMaps.ud, ...settings.actualUD } }), [settings, liveMaps]);
 
   // ------------------------------------------------------------------ uploads
   const onFiles = async (files) => {
@@ -189,9 +190,9 @@ export default function App() {
     const pods = podsByFmt[fmt];
     const body = pods.map((p) => p.key + p.k + p.lineup + p.teams.map((t) => t.id + (t.mine ? '*' : '') + t.players.join('.')).join('|')).join('~');
     const p = settings.params;
-    return hash([body, JSON.stringify(settings.pPlay), JSON.stringify(settings.mean), JSON.stringify(fmt === 'dk' ? simSettings.actual : simSettings.actualUD), p.portN, p.corrScale, p.volScale, U.meta.builtAt || U.meta.built, 'e2'].join('#'));
+    return hash([body, JSON.stringify(settings.pPlay), JSON.stringify(fmt === 'dk' ? settings.mean : [settings.mean, settings.meanUD]), JSON.stringify(fmt === 'dk' ? simSettings.actual : simSettings.actualUD), p.portN, p.corrScale, p.volScale, U.meta.builtAt || U.meta.built, 'e2'].join('#'));
   };
-  const settingsKey = JSON.stringify([settings.pPlay, settings.mean, simSettings.actual, simSettings.actualUD, settings.params.portN, settings.params.corrScale, settings.params.volScale]);
+  const settingsKey = JSON.stringify([settings.pPlay, settings.mean, settings.meanUD, simSettings.actual, simSettings.actualUD, settings.params.portN, settings.params.corrScale, settings.params.volScale]);
   useEffect(() => {
     const timers = [];
     ['dk', 'ud'].forEach((fmt) => {
@@ -265,8 +266,8 @@ export default function App() {
     return m;
   }, [store.pods]);
   const inputPlayers = useMemo(() => {
-    const out = U.players.map((p) => ({ id: p.id, name: p.name, pos: p.pos, team: p.team, pDefault: p.p, mean: p.mean, pNote: p.pNote || '', custom: false, exposure: exposure.get(p.id) || { dk: 0, ud: 0 } }));
-    exposure.forEach((e, id) => { if (id.startsWith('x:')) { const p = getPlayer(id); out.push({ id, name: p.name, pos: p.pos, team: '', pDefault: 0, mean: 0, pNote: p.pNote, custom: true, exposure: e }); } });
+    const out = U.players.map((p) => ({ id: p.id, name: p.name, pos: p.pos, team: p.team, pDefault: p.p, mean: p.mean, meanUD: p.meanUD, pNote: p.pNote || '', custom: false, exposure: exposure.get(p.id) || { dk: 0, ud: 0 } }));
+    exposure.forEach((e, id) => { if (id.startsWith('x:')) { const p = getPlayer(id); out.push({ id, name: p.name, pos: p.pos, team: '', pDefault: 0, mean: 0, meanUD: 0, pNote: p.pNote, custom: true, exposure: e }); } });
     return out;
   }, [exposure, dataVer]);
 
@@ -344,7 +345,7 @@ export default function App() {
       {result && viewData && tab === 'pod' && sub === 'leverage' && <Leverage key={selKey} data={viewData} result={result} slots={slots} />}
       {result && viewData && tab === 'pod' && sub === 'h2h' && <Matrix data={viewData} result={result} slots={slots} />}
       {result && viewData && tab === 'pod' && sub === 'slate' && <Slate key={selKey} data={viewData} result={result} slots={slots} />}
-      {tab === 'inputs' && <Editor players={inputPlayers} settings={settings} setSettings={setSettings} liveFinal={liveMaps.dk} />}
+      {tab === 'inputs' && <Editor players={inputPlayers} settings={settings} setSettings={setSettings} liveFinal={liveMaps} />}
       {tab === 'about' && <About />}
     </div>
   );

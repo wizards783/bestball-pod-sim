@@ -4,10 +4,15 @@ import { GAMES } from '../lab/labData.js';
 
 export default function Editor({ players, settings, setSettings, liveFinal = {} }) {
   const [q, setQ] = useState('');
+  const [fmt, setFmt] = useState('dk');                       // which format the Proj / Actual overrides apply to
+  const MK = fmt === 'dk' ? 'mean' : 'meanUD', AK = fmt === 'dk' ? 'actual' : 'actualUD';
+  const meanOv = settings[MK] || {}, actualOv = settings[AK] || {};
+  const fin = liveFinal[fmt] || {};                           // auto-locked final scores for this format
+  const nFmt = (f) => Object.keys(settings[f === 'dk' ? 'mean' : 'meanUD'] || {}).length + Object.keys(settings[f === 'dk' ? 'actual' : 'actualUD'] || {}).length;
   const [scope, setScope] = useState('uncertain');
   const gameByTeam = useMemo(() => { const m = {}; GAMES.forEach((g) => { m[g.away] = g; m[g.home] = g; }); return m; }, []);
   const owned = (p) => p.exposure.dk + p.exposure.ud;
-  const edited = (p) => settings.pPlay[p.id] !== undefined || settings.actual[p.id] !== undefined || settings.mean[p.id] !== undefined;
+  const edited = (p) => settings.pPlay[p.id] !== undefined || ['actual', 'actualUD', 'mean', 'meanUD'].some((k) => (settings[k] || {})[p.id] !== undefined);
   const list = players.filter((p) => {
     if (q && !p.name.toLowerCase().includes(q.toLowerCase()) && !p.team.toLowerCase().includes(q.toLowerCase())) return false;
     if (scope === 'mine') return owned(p) > 0;
@@ -22,7 +27,7 @@ export default function Editor({ players, settings, setSettings, liveFinal = {} 
   });
   const setParam = (k, v) => setSettings((s) => ({ ...s, params: { ...s.params, [k]: v } }));
   const bulk = (fn) => setSettings((s) => { const pPlay = { ...s.pPlay }; players.forEach((p) => { if (owned(p) > 0 && p.pDefault > 0 && p.pDefault < 1) { const v = fn(p); if (v === p.pDefault) delete pPlay[p.id]; else pPlay[p.id] = v; } }); return { ...s, pPlay }; });
-  const nOv = Object.keys(settings.pPlay).length + Object.keys(settings.mean).length + Object.keys(settings.actual).length;
+  const nOv = Object.keys(settings.pPlay).length + nFmt('dk') + nFmt('ud');
 
   return (
     <div className="grid">
@@ -43,15 +48,16 @@ export default function Editor({ players, settings, setSettings, liveFinal = {} 
       </div>
       <div className="card">
         <h2>Player inputs</h2>
-        <div className="cap"><b>Plays %</b>: chance he's active. <b>Proj</b>: mean DraftKings points if he plays (default blends RotoWire + PropSims; for Underdog it is scaled to half-PPR / no bonus automatically). <b>Actual</b>: a final score the simulation treats as already played - the rest conditions on it (including correlated teammates/opponents in the same game). Final scores are locked automatically for both DraftKings and Underdog once a game ends (shown greyed as "NN.N final"). Type a DraftKings-points score here to override one, or 0 for a player who didn't play; typed scores apply to DraftKings pods only.</div>
+        <div className="cap"><b>Plays %</b>: chance he's active. <b>Proj</b> and <b>Actual</b> are per format: pick DraftKings or Underdog with the switch below and type points in that format's scoring. <b>Proj</b>: mean points if he plays (default blends RotoWire + PropSims). A DraftKings Proj also moves his Underdog projection in proportion, unless you set an Underdog Proj for him. <b>Actual</b>: a final score the simulation treats as already played - the rest conditions on it (including correlated teammates/opponents in the same game). Final scores are locked automatically for both formats once a game ends (shown greyed as "NN.N final"). Type a score to override one, or 0 for a player who didn't play; it applies only to the format selected.</div>
         <div className="controls">
           <input type="search" placeholder="Search player or team…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <div className="seg" role="group" aria-label="Format for Proj and Actual overrides" title="Which format's points you are editing in the Proj and Actual columns">{[['dk', 'DraftKings'], ['ud', 'Underdog']].map(([k, l]) => <button key={k} aria-pressed={fmt === k} onClick={() => setFmt(k)}>{l}{nFmt(k) ? ` (${nFmt(k)})` : ''}</button>)}</div>
           <div className="seg" role="group">{[['uncertain', 'Uncertain & edited'], ['mine', 'On my teams'], ['all', 'All players']].map(([k, l]) => <button key={k} aria-pressed={scope === k} onClick={() => setScope(k)}>{l}</button>)}</div>
           <span className="tiny">{list.length} players</span>
         </div>
         <div className="tbl-wrap" style={{ maxHeight: 640, overflowY: 'auto' }}>
           <table className="tbl">
-            <thead><tr><th>Player</th><th>Game</th><th>On my teams</th><th className="num">Plays %</th><th className="num">Proj</th><th className="num">Actual</th><th>Note</th></tr></thead>
+            <thead><tr><th>Player</th><th>Game</th><th>On my teams</th><th className="num">Plays %</th><th className="num">Proj {fmt.toUpperCase()}</th><th className="num">Actual {fmt.toUpperCase()}</th><th>Note</th></tr></thead>
             <tbody>
               {list.map((p) => {
                 const pv = settings.pPlay[p.id] !== undefined ? settings.pPlay[p.id] : p.pDefault;
@@ -62,8 +68,8 @@ export default function Editor({ players, settings, setSettings, liveFinal = {} 
                     <td className="tiny" style={{ whiteSpace: 'nowrap' }}>{g ? `${g.day} ${g.time.replace(' ET', '')}` : '–'}</td>
                     <td className="tiny" style={{ whiteSpace: 'nowrap' }}>{p.exposure.dk ? `DK ${p.exposure.dk}` : ''}{p.exposure.dk && p.exposure.ud ? ' · ' : ''}{p.exposure.ud ? `UD ${p.exposure.ud}` : ''}</td>
                     <td className="num"><input type="number" min="0" max="100" step="5" value={Math.round(pv * 100)} onChange={(e) => upd('pPlay', p.id, e.target.value === '' ? null : Math.max(0, Math.min(100, +e.target.value)) / 100, p.pDefault)} style={settings.pPlay[p.id] !== undefined ? { borderColor: 'var(--accent)' } : null} /></td>
-                    <td className="num">{!p.custom ? <input type="number" step="0.5" min="0" placeholder={p.mean.toFixed(1)} value={settings.mean[p.id] ?? ''} onChange={(e) => upd('mean', p.id, e.target.value === '' ? null : +e.target.value)} style={settings.mean[p.id] !== undefined ? { borderColor: 'var(--accent)' } : null} /> : <span className="tiny">–</span>}</td>
-                    <td className="num">{!p.custom ? <input type="number" step="0.1" min="0" placeholder={liveFinal[p.id] !== undefined ? `${liveFinal[p.id]} final` : '–'} title={liveFinal[p.id] !== undefined ? 'Locked automatically from the final box score. Type a number to override (DraftKings points).' : undefined} value={settings.actual[p.id] ?? ''} onChange={(e) => upd('actual', p.id, e.target.value === '' ? null : +e.target.value)} style={settings.actual[p.id] !== undefined ? { borderColor: 'var(--accent)' } : null} /> : null}</td>
+                    <td className="num">{!p.custom ? <input type="number" step="0.5" min="0" placeholder={(fmt === 'dk' ? p.mean : p.meanUD).toFixed(1)} value={meanOv[p.id] ?? ''} onChange={(e) => upd(MK, p.id, e.target.value === '' ? null : +e.target.value)} style={meanOv[p.id] !== undefined ? { borderColor: 'var(--accent)' } : null} /> : <span className="tiny">–</span>}</td>
+                    <td className="num">{!p.custom ? <input type="number" step="0.1" min="0" placeholder={fin[p.id] !== undefined ? `${fin[p.id]} final` : '–'} title={fin[p.id] !== undefined ? `Locked automatically from the final box score. Type a number to override (${fmt === 'dk' ? 'DraftKings' : 'Underdog'} points).` : undefined} value={actualOv[p.id] ?? ''} onChange={(e) => upd(AK, p.id, e.target.value === '' ? null : +e.target.value)} style={actualOv[p.id] !== undefined ? { borderColor: 'var(--accent)' } : null} /> : null}</td>
                     <td className="tiny" style={{ maxWidth: 340 }}>{p.pNote}</td>
                   </tr>
                 );

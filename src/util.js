@@ -39,9 +39,11 @@ export function slotOfGame(g) {
 export function isDefault(settings) {
   const p = settings.params || {};
   return !Object.keys(settings.pPlay || {}).length && !Object.keys(settings.mean || {}).length &&
-    !Object.keys(settings.actual || {}).length && p.corrScale === 1 && p.volScale === 1;
+    !Object.keys(settings.actual || {}).length && !Object.keys(settings.meanUD || {}).length && !Object.keys(settings.actualUD || {}).length &&
+    p.corrScale === 1 && p.volScale === 1;
 }
-export const DEFAULT_SETTINGS = { pPlay: {}, mean: {}, actual: {}, params: { n: 60000, portN: 20000, corrScale: 1, volScale: 1 } };
+// mean / actual are DraftKings points; meanUD / actualUD are Underdog points (Underdog-only overrides)
+export const DEFAULT_SETTINGS = { pPlay: {}, mean: {}, actual: {}, meanUD: {}, actualUD: {}, params: { n: 60000, portN: 20000, corrScale: 1, volScale: 1 } };
 
 // quantile of a cumulative distribution held as histogram bins
 export function smooth(arr) {

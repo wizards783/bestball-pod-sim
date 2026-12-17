@@ -12,7 +12,8 @@ const TEAM_FIX = { WSH: 'WAS', JAC: 'JAX', LA: 'LAR' };
 
 export const CHECK_AFTER_KICKOFF_H = 4;  // first look at a kickoff group this long after its last kickoff
 export const POLL_MINUTES = 10;          // then every this often until its games are final
-export const SETTLE_MINUTES = 30;        // re-pull once this long after a game ends (stat corrections)
+export const SETTLE_MINUTES = 30;        // re-pull once this long after a game's stats first appear (stat corrections)
+export const STATS_RETRY_MINUTES = 5;    // a game is final but Sleeper has no stats for it yet: look again this often
 const GROUP_GAP_MIN = 45;                // kickoffs within this of each other form one group
 const MIN_GAP_MS = 60 * 1000;            // never run two automatic checks closer than this
 const KEY = 'bestball-live-v1';
@@ -62,6 +63,8 @@ export function groupGames(games) {
 // state = { season, week, games: { [id]: { id, away, home, start, state, finalSeenAt, pulled, settled } }, scores, checkedAt, pulledAt }
 export const emptyState = (season, week) => ({ season, week, games: {}, scores: {}, checkedAt: 0, pulledAt: 0 });
 
+const since = (gm) => gm.readyAt || gm.finalSeenAt;   // when the settle window started: when its stats first showed up
+
 // When should the next automatic check happen? null = nothing left to wait for.
 export function nextCheckAt(state, now = Date.now()) {
   const games = Object.values(state.games || {});
@@ -73,7 +76,7 @@ export function nextCheckAt(state, now = Date.now()) {
   let best = Infinity;
   for (const gm of open) {
     let due;
-    if (gm.state === 'post') due = (gm.finalSeenAt || now) + (gm.pulled ? SETTLE_MINUTES : 0) * 60000;
+    if (gm.state === 'post') due = gm.waiting && !gm.pulled ? (state.checkedAt || now) + STATS_RETRY_MINUTES * 60000 : (since(gm) || now) + (gm.pulled ? SETTLE_MINUTES : 0) * 60000;
     else {
       due = groupOf(gm.id).last + CHECK_AFTER_KICKOFF_H * 3600000;
       if (due <= now) due = Math.max((state.checkedAt || 0) + POLL_MINUTES * 60000, now);   // overdue: poll
@@ -90,10 +93,23 @@ async function getJson(url) {
   return res.json();
 }
 
-// Pins for every player whose team's game is final. A player with no stat line in a final game scored 0.
+// Final games whose box scores Sleeper has actually posted. ESPN can flip a game to final before Sleeper has any stat
+// lines for it, and a missing line is read as a 0, so a game only counts once both teams have at least one stat row.
+export function readyGames(state, statRows) {
+  const teams = new Set();
+  const ids = new Set();
+  (statRows || []).forEach((r) => { if (r && r.stats) { if (r.team) teams.add(TEAM_FIX[r.team] || r.team); if (r.player_id !== undefined) ids.add(String(r.player_id)); } });
+  U.players.forEach((p) => { if (ids.has(String(p.id))) teams.add(p.team); });
+  const ready = new Set();
+  Object.values(state.games).forEach((gm) => { if (gm.state === 'post' && teams.has(gm.away) && teams.has(gm.home)) ready.add(gm.id); });
+  return ready;
+}
+
+// Pins for every player whose team's game is final and has stats posted. A player with no stat line in such a game scored 0.
 export function pinsFor(state, statRows) {
   const finalTeams = new Set();
-  Object.values(state.games).forEach((gm) => { if (gm.state === 'post') { finalTeams.add(gm.away); finalTeams.add(gm.home); } });
+  const ready = readyGames(state, statRows);
+  Object.values(state.games).forEach((gm) => { if (ready.has(gm.id)) { finalTeams.add(gm.away); finalTeams.add(gm.home); } });
   const byId = new Map();
   (statRows || []).forEach((r) => { if (r && r.player_id !== undefined && r.stats) byId.set(String(r.player_id), r.stats); });
   const scores = {};
@@ -105,7 +121,8 @@ export function pinsFor(state, statRows) {
   return scores;
 }
 
-// Returns { state, status, newlyFinal } - status: 'otherweek' | 'idle' | 'checked' | 'pulled'
+// Returns { state, status, newlyFinal, waiting } - status: 'otherweek' | 'checked' | 'pulled' | 'waiting'
+// ('waiting' = games are final but Sleeper has not posted their stats yet; nothing is pinned for them)
 export async function runLiveCheck(prev, { now = Date.now(), force = false } = {}) {
   const sb = parseScoreboard(await getJson(ESPN));
   if (sb.week !== U.meta.week || (sb.season && String(sb.season) !== String(U.meta.season))) return { state: prev, status: 'otherweek', newlyFinal: 0 };
@@ -119,13 +136,26 @@ export async function runLiveCheck(prev, { now = Date.now(), force = false } = {
   }
   state.checkedAt = now;
   const finals = Object.values(state.games).filter((x) => x.state === 'post');
-  const needPull = finals.some((x) => !x.pulled || (!x.settled && now - x.finalSeenAt >= SETTLE_MINUTES * 60000)) || (force && finals.length);
+  const needPull = finals.some((x) => !x.pulled || (!x.settled && now - since(x) >= SETTLE_MINUTES * 60000)) || (force && finals.length);
   if (!needPull) return { state, status: 'checked', newlyFinal };
   const rows = await getJson(sleeperStats(U.meta.season, sb.week));
-  state.scores = pinsFor(state, rows);
+  const ready = readyGames(state, rows);
+  // keep earlier pins for games already locked whose rows happen to be missing from this response
+  const keep = {};
+  finals.forEach((x) => { if (x.pulled && !ready.has(x.id)) U.players.forEach((p) => { if ((p.team === x.away || p.team === x.home) && state.scores[p.id]) keep[p.id] = state.scores[p.id]; }); });
+  state.scores = { ...keep, ...pinsFor(state, rows) };
+  finals.forEach((x) => {
+    const gm = state.games[x.id];
+    if (ready.has(gm.id)) {
+      if (!gm.readyAt) gm.readyAt = now;
+      gm.pulled = true; gm.waiting = false;
+      if (now - gm.readyAt >= SETTLE_MINUTES * 60000) gm.settled = true;
+    } else if (!gm.pulled) gm.waiting = true;
+  });
+  const waiting = finals.filter((x) => !ready.has(x.id) && !state.games[x.id].pulled).length;
+  if (!ready.size) return { state, status: waiting ? 'waiting' : 'checked', newlyFinal, waiting };
   state.pulledAt = now;
-  finals.forEach((x) => { const gm = state.games[x.id]; gm.pulled = true; if (now - gm.finalSeenAt >= SETTLE_MINUTES * 60000) gm.settled = true; });
-  return { state, status: 'pulled', newlyFinal };
+  return { state, status: 'pulled', newlyFinal, waiting };
 }
 
 // ------------------------------------------------------------------ persistence

@@ -2,8 +2,8 @@
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { dkPoints, udPoints, parseScoreboard, groupGames, nextCheckAt, runLiveCheck, emptyState, actualMaps,
-  CHECK_AFTER_KICKOFF_H, POLL_MINUTES, SETTLE_MINUTES } from '../src/data/live.js';
-import { U } from '../src/lab/labData.js';
+  CHECK_AFTER_KICKOFF_H, POLL_MINUTES, SETTLE_MINUTES, STATS_RETRY_MINUTES } from '../src/data/live.js';
+import { U, engineSettings } from '../src/lab/labData.js';
 
 const read = (f) => JSON.parse(fs.readFileSync(new URL('./fixtures/' + f, import.meta.url), 'utf8'));
 const board = read('espn_scoreboard.json');
@@ -113,6 +113,55 @@ mockNetwork.statsCalls = 0;
   // a different week on the scoreboard is ignored
   globalThis.fetch = async () => ({ ok: true, json: async () => ({ ...board, week: { number: 16 } }) });
   r = await runLiveCheck(null, { now: now0 }); assert.equal(r.status, 'otherweek');
+}
+// 5. guard: a game ESPN calls final before Sleeper has posted its stats must NOT be pinned (a missing line would read as 0)
+{
+  const busy = new Set(['LAC', 'SF', 'KC']);
+  const g2 = sb.games.find((x) => !busy.has(x.away) && !busy.has(x.home) && U.players.some((p) => p.team === x.away) && U.players.some((p) => p.team === x.home));
+  assert.ok(g2, 'found a second game with players on both sides');
+  const awayP = U.players.filter((p) => p.team === g2.away), homeP = U.players.filter((p) => p.team === g2.home);
+  const now1 = g2.start + 5 * H;
+
+  mockNetwork([g2.id], []);                                              // final per ESPN, Sleeper has nothing yet
+  let r = await runLiveCheck(null, { now: now1 });
+  assert.equal(r.status, 'waiting'); assert.equal(r.waiting, 1);
+  assert.equal(Object.keys(r.state.scores).length, 0, 'nothing pinned while stats are missing');
+  assert.ok(!r.state.games[g2.id].pulled); assert.equal(r.state.games[g2.id].waiting, true);
+  assert.equal(nextCheckAt(r.state, now1), now1 + STATS_RETRY_MINUTES * M, 'retries every few minutes until stats show up');
+
+  const oneSide = [{ player_id: awayP[0].id, team: g2.away, stats: { rec: 4, rec_yd: 40 } }];
+  mockNetwork([g2.id], oneSide);                                         // only one team has rows: still not trusted
+  r = await runLiveCheck(r.state, { now: now1 + 5 * M });
+  assert.equal(r.status, 'waiting'); assert.equal(Object.keys(r.state.scores).length, 0, 'a half-posted game is not pinned');
+
+  const both = [...oneSide, { player_id: homeP[0].id, team: g2.home, stats: { rush_yd: 55, rush_td: 1 } }];
+  mockNetwork([g2.id], both);
+  r = await runLiveCheck(r.state, { now: now1 + 10 * M });
+  assert.equal(r.status, 'pulled'); assert.equal(r.waiting, 0);
+  const g = r.state.games[g2.id];
+  assert.equal(g.pulled, true); assert.equal(g.waiting, false); assert.equal(g.readyAt, now1 + 10 * M);
+  assert.equal(r.state.scores[awayP[0].id][0], 4 + 4, 'stats that arrived late are pinned');
+  const idle = awayP.find((p) => p.id !== awayP[0].id);
+  assert.deepEqual(r.state.scores[idle.id], [0, 0], 'once the game is ready a player with no line is a true 0');
+  assert.equal(nextCheckAt({ ...r.state, games: { [g2.id]: r.state.games[g2.id] } }, now1 + 11 * M), now1 + 10 * M + SETTLE_MINUTES * M, 'settle window starts when the stats arrived, not when ESPN said final');
+
+  // a response that suddenly drops a locked game must not un-pin it
+  mockNetwork([g2.id], []);
+  r = await runLiveCheck(r.state, { now: now1 + 10 * M + SETTLE_MINUTES * M });
+  assert.equal(r.state.scores[awayP[0].id][0], 8, 'earlier pins survive an empty stats response');
+}
+// 6. DK / UD override routing into the engine
+{
+  const p = U.players.find((x) => x.mean > 0 && x.meanUD > 0);
+  const st = { params: {}, pPlay: {}, mean: { [p.id]: 20 }, actual: { [p.id]: 9 }, meanUD: {}, actualUD: { [p.id]: 3 } };
+  const dk = engineSettings('dk', st), ud = engineSettings('ud', st);
+  assert.equal(dk.mean[p.id], 20); assert.equal(dk.actual[p.id], 9, 'DK sims use the DK actual');
+  assert.equal(ud.actual[p.id], 3, 'UD sims use the UD actual, not the DK one');
+  assert.ok(Math.abs(ud.mean[p.id] - 20 * (p.meanUD / p.mean)) < 1e-9, 'a DK projection override is scaled for UD when there is no UD override');
+  const ud2 = engineSettings('ud', { ...st, meanUD: { [p.id]: 7.5 } });
+  assert.equal(ud2.mean[p.id], 7.5, 'a UD projection override wins and is not rescaled');
+  assert.equal(engineSettings('dk', { ...st, meanUD: { [p.id]: 7.5 } }).mean[p.id], 20, 'a UD override never touches DK sims');
+  assert.deepEqual(engineSettings('ud', { params: {}, mean: {}, actual: {} }).actual, {}, 'old saved settings without UD maps still load');
 }
 globalThis.fetch = origFetch;
 console.log('live checks passed');

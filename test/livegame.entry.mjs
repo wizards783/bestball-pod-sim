@@ -61,8 +61,8 @@ assert.ok(Math.abs(live.entries.dk[lacWR.id].gs - 1) < 0.02, 'level score early:
 // late, LAC up 28-10 on the line's favourite SF (SF -11.5): LAC runs, SF throws
 games = parseLiveGames(board([ev('1', 'SF', 'LAC', 'in', 4, 420, 10, 28)]));
 live = buildLiveEntries(games, rows);
-assert.ok(live.entries.dk[hampton.id].gs > 1.1, 'leading RB: more carries'); assert.ok(live.entries.dk[lacWR.id].gs < 0.9, 'leading WR: fewer targets');
-assert.ok(live.entries.dk[sfWR.id].gs > 1.1, 'trailing WR: more targets');
+assert.ok(live.entries.dk[hampton.id].gs > 1.07, 'leading RB: more carries'); assert.ok(live.entries.dk[lacWR.id].gs < 0.9, 'leading WR: fewer targets');
+assert.ok(live.entries.dk[sfWR.id].gs > 1.08, 'trailing WR: more targets');
 assert.ok(Math.abs(live.entries.dk[njoku.id].r - 420 / 3600) < 1e-9);
 assert.equal(buildLiveEntries(games, rows, { strength: 0 }).entries.dk[lacWR.id].gs, 1, 'strength 0 switches the script effect off');
 // a lead the line expected is not a script change: SF is -11.5, so at halftime it is "supposed" to be up about 5.75

@@ -6,7 +6,8 @@
 
 // Game-script strength: how much a lopsided score shifts a position's remaining workload at full effect (tilt = +-1).
 // Leading teams run the ball and bleed the clock; trailing teams throw. These are judgement-based, not fitted.
-export const SCRIPT_K = { QB: -0.18, RB: 0.22, WR: -0.22, TE: -0.20 };
+// Tuned down after the first live games looked too RB-heavy for leading teams: RB 0.22 -> 0.12, QB 0.18 -> 0.13, WR 0.22 -> 0.15, TE 0.20 -> 0.14.
+export const SCRIPT_K = { QB: -0.13, RB: 0.12, WR: -0.15, TE: -0.14 };
 export const SIGMA_CAP = 2.0;             // keeps a nearly-finished game's lognormal from producing absurd tails
 export const MIN_REMAINING = 0.0005;      // share of the game; a finished game still has a sliver so nothing divides by 0
 

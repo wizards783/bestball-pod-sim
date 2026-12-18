@@ -9,6 +9,7 @@ import { fetchLive } from './data/liveGame.js';
 import { flagMine, importCsvText } from './lab/importCsv.js';
 import Portfolio from './components/Portfolio.jsx';
 import PortfolioLeverage from './components/PortfolioLeverage.jsx';
+import PlayerSearch from './components/PlayerSearch.jsx';
 import ProjImport from './components/ProjImport.jsx';
 import LiveCard from './components/LiveCard.jsx';
 import Overview from './components/Overview.jsx';
@@ -31,7 +32,7 @@ function loadSettings() {
 function hash(str) { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
 
 const POD_TABS = new Set(['pod']);
-const TABS = [['portfolio', 'Portfolio'], ['pleverage', 'Portfolio leverage'], ['pod', 'Pod overview'], ['inputs', 'Inputs'], ['about', 'Method']];
+const TABS = [['portfolio', 'Portfolio'], ['pleverage', 'Portfolio leverage'], ['search', 'Find by player'], ['pod', 'Pod overview'], ['inputs', 'Inputs'], ['about', 'Method']];
 const SUBS = [['overview', 'Overview & roster'], ['leverage', 'Leverage'], ['h2h', 'Head-to-head'], ['slate', 'Slate']];
 
 function DataStamp({ dataMsg, onRefresh }) {
@@ -93,6 +94,7 @@ export default function App() {
   const [liveGame, setLiveGame] = useState(null);   // latest in-game snapshot (clock, score, points so far)
   const [liveGameMsg, setLiveGameMsg] = useState('');
   const liveGameRef = useRef(null);
+  const [search, setSearch] = useState({ picked: [], mode: 'all', scope: 'mine', fmtF: 'all', sort: { key: 'adv', dir: -1 } });   // Find by player
   const pollNow = useRef(null);
   const liveFail = useRef(0);
   const portJobs = useRef({});
@@ -393,6 +395,11 @@ export default function App() {
       )}
       {tab === 'pleverage' && (
         <PortfolioLeverage ports={port} status={portStatus} podsByFmt={podsByFmt} formatsPresent={formatsPresent} goTo={setTab} />
+      )}
+      {tab === 'search' && (
+        store.pods.length
+          ? <PlayerSearch pods={store.pods} advMap={advMap} status={portStatus} live={!!(liveCfg.on && liveGame && liveGame.inPlay > 0)} selectTeam={selectTeam} goTo={setTab} state={search} setState={setSearch} />
+          : <div className="card">Upload a DraftKings or Underdog pods CSV on the <a href="#" onClick={(e) => { e.preventDefault(); setTab('portfolio'); }}>Portfolio</a> tab first.</div>
       )}
       {POD_TABS.has(tab) && needsData && <div className="card">Upload a DraftKings or Underdog pods CSV on the <a href="#" onClick={(e) => { e.preventDefault(); setTab('portfolio'); }}>Portfolio</a> tab first.</div>}
       {POD_TABS.has(tab) && !needsData && !result && !error && <div className="card">Simulating this pod…</div>}

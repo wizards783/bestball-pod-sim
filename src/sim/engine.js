@@ -18,6 +18,8 @@
 // outcome carries through to correlated players in games still to come - e.g. none in Wk15 across
 // games, but it matters for same-game pairs mid-game).
 
+import { sigmaRem, posteriorActive } from './liveMath.js';
+
 export const DEFAULT_PARAMS = {
   n: 60000,
   seed: 20261216,
@@ -164,13 +166,17 @@ export function buildModel(data, settings = {}) {
   const pOv = settings.pPlay || {};
   const meanOv = settings.mean || {};
   const actual = settings.actual || {};
+  // In-game state, {id: {off, r, gs, has, e}}: points scored so far, share of the game left, game-script factor on the
+  // remaining workload, whether he has a stat line yet, and share of the game already played.
+  const live = settings.live || {};
 
   // all players (rostered + context), with user overrides applied
-  const all = data.players.map((p) => ({
-    ...p,
-    p: pOv[p.id] !== undefined ? pOv[p.id] : p.p,
-    meanEff: meanOv[p.id] !== undefined ? meanOv[p.id] : null,
-  }));
+  const all = data.players.map((p) => {
+    let pp = pOv[p.id] !== undefined ? pOv[p.id] : p.p;
+    const lv = live[p.id];
+    if (lv) pp = lv.has ? 1 : posteriorActive(pp, lv.e || 0);   // a stat line is proof he is playing
+    return { ...p, p: pp, meanEff: meanOv[p.id] !== undefined ? meanOv[p.id] : null };
+  });
   const byId = new Map(all.map((p) => [p.id, p]));
 
   // sim players = rostered
@@ -180,6 +186,8 @@ export function buildModel(data, settings = {}) {
 
   // scale / marginal parameters
   const sLo = new Float64Array(n), sHi = new Float64Array(n), med = new Float64Array(n), baseMean = new Float64Array(n);
+  const liveOff = new Float64Array(n);   // points already scored by players in a game in progress
+  let liveCount = 0;
   for (let i = 0; i < n; i++) {
     const p = sp[i];
     sLo[i] = p.sigLo * params.volScale;
@@ -187,7 +195,15 @@ export function buildModel(data, settings = {}) {
     // mean override shifts the baseline 1:1 (keeps expected boost the same)
     const shift = p.meanEff !== null ? p.meanEff - p.mean : 0;
     baseMean[i] = Math.max(0, p.baseMean + shift);
-    med[i] = baseMean[i] / meanRatio(sLo[i], sHi[i]);
+    const lv = live[p.id];
+    if (lv) {
+      // game in progress: simulate only the rest of the game (less time = smaller spread), on top of what he has scored
+      liveCount++;
+      liveOff[i] = lv.off || 0;
+      sLo[i] = sigmaRem(sLo[i], lv.r);
+      sHi[i] = sigmaRem(sHi[i], lv.r);
+      med[i] = (baseMean[i] * lv.r * (lv.gs === undefined ? 1 : lv.gs)) / meanRatio(sLo[i], sHi[i]);
+    } else med[i] = baseMean[i] / meanRatio(sLo[i], sHi[i]);
   }
 
   // availability + boosts
@@ -282,7 +298,7 @@ export function buildModel(data, settings = {}) {
     pods.push({ id: pd.id, k: pd.k, teamIdx });
   });
 
-  return { data, params, sp, idx, n, sLo, sHi, med, baseMean, all, allIdx, pUp, boosts, spAll, pinned, free, nu, mu, Lc, csr, shrink, teams, pods, obsCount: obs.length };
+  return { data, params, sp, idx, n, sLo, sHi, med, baseMean, liveOff, liveCount, all, allIdx, pUp, boosts, spAll, pinned, free, nu, mu, Lc, csr, shrink, teams, pods, obsCount: obs.length };
 }
 
 // ---------------------------------------------------------------- simulation
@@ -294,7 +310,7 @@ function _cand(i, v) {
 
 // Generator so callers can yield to the UI between chunks; the final value is the summary.
 export function* runGen(model) {
-  const { params, sp, n, sLo, sHi, med, baseMean, all, pUp, boosts, spAll, pinned, free, nu, mu, csr, teams, pods } = model;
+  const { params, sp, n, sLo, sHi, med, baseMean, liveOff, all, pUp, boosts, spAll, pinned, free, nu, mu, csr, teams, pods } = model;
   const N = params.n;
   const light = !!params.light;
   const nT = teams.length;
@@ -401,11 +417,11 @@ export function* runGen(model) {
     // scores
     for (let i = 0; i < n; i++) {
       if (!Number.isNaN(pinned[i])) { sc[i] = pinned[i]; bin[i] = pinned[i] > 0 ? 2 : 0; continue; }
-      if (!up[spAll[i]]) { sc[i] = 0; bin[i] = 0; continue; }
+      if (!up[spAll[i]]) { sc[i] = liveOff[i]; bin[i] = 0; continue; }
       const zi = z[i];
       let x = med[i] * Math.exp((zi < 0 ? sLo[i] : sHi[i]) * zi);
       if (addv[i] !== 0 && baseMean[i] > 0) x *= 1 + addv[i] / baseMean[i];
-      sc[i] = x;
+      sc[i] = x + liveOff[i];
       bin[i] = zi < -ZC ? 1 : zi > ZC ? 3 : 2;
     }
     // lineups
@@ -521,7 +537,7 @@ function summarize(model, acc) {
       mean, sd,
     };
   };
-  if (light) return { N, light: true, shrink: model.shrink, teams: teams.map((_, t) => mk(t)), portfolio };
+  if (light) return { N, light: true, shrink: model.shrink, liveCount: model.liveCount, teams: teams.map((_, t) => mk(t)), portfolio };
 
   // shared histogram bins
   let lo = Infinity, hi = -Infinity;
@@ -578,7 +594,7 @@ function summarize(model, acc) {
     };
   });
 
-  return { N, light: false, shrink: model.shrink, pinnedCount: model.obsCount, edges, teams: outTeams, pods: podOut, portfolio, leverage: lev,
+  return { N, light: false, shrink: model.shrink, pinnedCount: model.obsCount, liveCount: model.liveCount, edges, teams: outTeams, pods: podOut, portfolio, leverage: lev,
     h2h: podOut[0] ? podOut[0].h2h : [], bar: podOut[0] ? podOut[0].bar : null };
 }
 

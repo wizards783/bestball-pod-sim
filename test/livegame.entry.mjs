@@ -1,0 +1,108 @@
+// Tests for in-game (live) projections: the maths, the ESPN/Sleeper -> per-player entries, and the engine using them.
+import assert from 'node:assert/strict';
+import { remainingSeconds, parseLiveGames, buildLiveEntries } from '../src/data/liveGame.js';
+import { scriptTilt, scriptFactor, sigmaRem, posteriorActive, SCRIPT_K } from '../src/sim/liveMath.js';
+import { U, buildPodsData, engineSettings } from '../src/lab/labData.js';
+import { buildModel, runSim } from '../src/sim/engine.js';
+
+// 1. clock
+assert.equal(remainingSeconds(1, 900), 3600); assert.equal(remainingSeconds(2, 0), 1800); assert.equal(remainingSeconds(4, 60), 60);
+assert.equal(remainingSeconds(4, 0), 0); assert.equal(remainingSeconds(5, 400), 400); assert.equal(remainingSeconds(5, 900), 600);
+
+// 2. maths
+assert.ok(Math.abs(sigmaRem(0.8, 1) - 0.8) < 1e-9, 'full game: spread unchanged');
+let prev = 0; for (const r of [1, 0.75, 0.5, 0.25, 0.1, 0.02]) { const s = sigmaRem(0.8, r); assert.ok(s > prev, 'relative spread grows as time runs out'); prev = s; }
+assert.ok(sigmaRem(2.5, 0.001) <= 2.0 + 1e-9, 'capped');
+// absolute spread of the remainder shrinks like sqrt(time): CV_rem * mean_rem = sqrt(exp(s_rem^2)-1) * r*mu  = sqrt((exp(s^2)-1) r) mu
+const sdRatio = (s, r) => Math.sqrt((Math.exp(sigmaRem(s, r) ** 2) - 1)) * r / Math.sqrt(Math.exp(s * s) - 1);
+assert.ok(Math.abs(sdRatio(0.7, 0.25) - 0.5) < 1e-6 && Math.abs(sdRatio(0.7, 0.04) - 0.2) < 1e-6, 'sd of what is left ~ sqrt(share left)');
+assert.ok(scriptTilt(18, 0.15) > scriptTilt(7, 0.15) && scriptTilt(18, 0.15) > 0.85 && scriptTilt(-18, 0.15) < -0.85);
+assert.ok(scriptTilt(7, 0.95) < 0.35, 'a 7-point lead in the first quarter barely matters');
+assert.ok(scriptTilt(7, 0.1) > scriptTilt(7, 0.9), 'the same lead matters more late');
+assert.ok(scriptFactor('RB', 0.9) > 1 && scriptFactor('WR', 0.9) < 1 && scriptFactor('QB', 0.9) < 1 && scriptFactor('TE', 0.9) < 1, 'leading: run more, throw less');
+assert.ok(scriptFactor('RB', -0.9) < 1 && scriptFactor('WR', -0.9) > 1, 'trailing: the reverse');
+assert.equal(scriptFactor('WR', 0.9, 0), 1); assert.equal(scriptFactor('K', 0.9), 1);
+assert.ok(Math.abs(scriptFactor('WR', 1) - (1 + SCRIPT_K.WR)) < 1e-12);
+assert.equal(posteriorActive(0.5, 0.05), 0.5); assert.equal(posteriorActive(1, 0.8), 1);
+assert.ok(posteriorActive(0.5, 0.6) < 0.2 && posteriorActive(0.5, 0.6) > 0, 'a questionable player with no touches late is probably out');
+
+// 3. scoreboard -> game records
+const ev = (id, away, home, state, period, clock, as, hs, name = 'STATUS_IN_PROGRESS') => ({
+  id, date: '2026-12-18T01:15Z',
+  status: { clock, displayClock: '', period, type: { name, state, completed: state === 'post', shortDetail: 'x' } },
+  competitions: [{ competitors: [{ homeAway: 'home', score: String(hs), team: { abbreviation: home } }, { homeAway: 'away', score: String(as), team: { abbreviation: away } }] }],
+});
+const board = (events) => ({ week: { number: 15 }, events });
+let games = parseLiveGames(board([ev('1', 'SF', 'LAC', 'in', 1, 654, 0, 0)]));
+assert.equal(games.length, 1); assert.equal(games[0].state, 'in'); assert.equal(games[0].remSec, 3 * 900 + 654);
+assert.equal(parseLiveGames(board([ev('2', 'SEA', 'PHI', 'pre', 0, 0, 0, 0, 'STATUS_SCHEDULED')]))[0].state, 'pre');
+assert.equal(parseLiveGames(board([ev('3', 'SEA', 'PHI', 'post', 4, 0, 20, 10, 'STATUS_FINAL')]))[0].state, 'post');
+assert.equal(parseLiveGames(board([ev('4', 'SEA', 'PHI', 'in', 2, 0, 3, 0, 'STATUS_HALFTIME')]))[0].remSec, 1800);
+
+// 4. players -> entries
+const byName = (n) => U.players.find((p) => p.name === n);
+const hampton = byName('Omarion Hampton'), njoku = byName('David Njoku');
+const sfWR = U.players.find((p) => p.team === 'SF' && p.pos === 'WR' && p.p > 0), lacWR = U.players.find((p) => p.team === 'LAC' && p.pos === 'WR' && p.p > 0);
+assert.ok(hampton && njoku && sfWR && lacWR);
+const rows = [
+  { player_id: hampton.id, stats: { rush_att: 4, rush_yd: 21, fum_lost: 1 } },
+  { player_id: njoku.id, stats: { rec: 1, rec_yd: 19, rec_tgt: 1 } },
+];
+let live = buildLiveEntries(games, rows);
+assert.equal(live.games.length, 1);
+assert.ok(Math.abs(live.entries.dk[hampton.id].off - (2.1 - 1)) < 1e-9, 'DK: 21 yds + fumble lost (-1)');
+assert.ok(Math.abs(live.entries.ud[hampton.id].off - (2.1 - 2)) < 1e-9, 'UD: fumble lost is -2');
+assert.ok(Math.abs(live.entries.dk[njoku.id].off - 2.9) < 1e-9 && Math.abs(live.entries.ud[njoku.id].off - 2.4) < 1e-9);
+assert.equal(live.entries.dk[njoku.id].has, true); assert.equal(live.entries.dk[sfWR.id].has, false);
+assert.ok(Math.abs(live.entries.dk[njoku.id].r - 3354 / 3600) < 1e-9);
+assert.ok(!(U.players.find((p) => p.team === 'SEA').id in live.entries.dk), 'players in other games are untouched');
+assert.ok(Math.abs(live.entries.dk[lacWR.id].gs - 1) < 0.02, 'level score early: no script effect');
+
+// late, LAC up 28-10 on the line's favourite SF (SF -11.5): LAC runs, SF throws
+games = parseLiveGames(board([ev('1', 'SF', 'LAC', 'in', 4, 420, 10, 28)]));
+live = buildLiveEntries(games, rows);
+assert.ok(live.entries.dk[hampton.id].gs > 1.1, 'leading RB: more carries'); assert.ok(live.entries.dk[lacWR.id].gs < 0.9, 'leading WR: fewer targets');
+assert.ok(live.entries.dk[sfWR.id].gs > 1.1, 'trailing WR: more targets');
+assert.ok(Math.abs(live.entries.dk[njoku.id].r - 420 / 3600) < 1e-9);
+assert.equal(buildLiveEntries(games, rows, { strength: 0 }).entries.dk[lacWR.id].gs, 1, 'strength 0 switches the script effect off');
+// a lead the line expected is not a script change: SF is -11.5, so at halftime it is "supposed" to be up about 5.75
+games = parseLiveGames(board([ev('1', 'SF', 'LAC', 'in', 3, 900, 11, 5)]));      // SF up 6 with half the game left: on script
+assert.ok(Math.abs(buildLiveEntries(games, rows).entries.dk[sfWR.id].gs - 1) < 0.06, 'a lead the line expected is not a script change');
+// a finished game with posted stats: nothing left to play
+games = parseLiveGames(board([ev('1', 'SF', 'LAC', 'post', 4, 0, 20, 27, 'STATUS_FINAL')]));
+live = buildLiveEntries(games, [...rows, { player_id: sfWR.id, stats: { rec: 5, rec_yd: 60 } }]);
+assert.ok(live.entries.dk[njoku.id].r <= 0.001 && live.entries.dk[sfWR.id].r <= 0.001, 'final: sliver left');
+assert.equal(buildLiveEntries(games, rows).games.length, 0, 'a final game with stats for only one team is left to the final-score lock');
+assert.equal(buildLiveEntries(games, []).games.length, 0, 'a final game with no stats yet is left to the final-score lock');
+
+// 5. the engine: simulate only the rest of the game
+const A = U.players.filter((p) => p.pos === 'QB' && p.p === 1).sort((a, b) => b.mean - a.mean)[0];
+const C = U.players.find((p) => p.pos === 'RB' && p.p === 1 && p.team !== A.team);
+const quest = U.players.find((p) => p.p > 0.3 && p.p < 0.7 && ['RB', 'WR', 'TE'].includes(p.pos) && p.mean > 5);
+const pod = (ids1, ids2) => ({ key: 'p1', k: 1, lineup: 'std', contest: 'T', contestShort: 'T', podNo: 1, size: 2, fee: 0, prize: 0, teams: [{ id: 'a', user: 'me', mine: true, players: ids1 }, { id: 'b', user: 'rival', players: ids2 }] });
+const P = pod([A.id], [C.id]);
+const data = buildPodsData([P], 'dk', { pPlay: {} }, {});
+const baseMean = data.players.find((p) => p.id === A.id).baseMean;
+const run = (liveMap, n = 40000, pd = data, extra = {}) => runSim(buildModel(pd, { ...engineSettings('dk', { pPlay: {}, mean: {}, actual: {}, params: { n, seed: 7 } }), live: liveMap, ...extra })).teams[0];
+const pre = run({});
+assert.ok(Math.abs(pre.mean - baseMean) / baseMean < 0.03, `no live state = pre-game mean (${pre.mean.toFixed(2)} vs ${baseMean.toFixed(2)})`);
+const half = run({ [A.id]: { off: 10, r: 0.5, gs: 1, has: true, e: 0.5 } });
+assert.ok(Math.abs(half.mean - (10 + 0.5 * baseMean)) < 0.05 * baseMean, `points so far + half the projection (${half.mean.toFixed(2)})`);
+assert.ok(half.sd < pre.sd * 0.85 && half.sd > pre.sd * 0.55, `half a game left: spread ~ 0.7x (${half.sd.toFixed(2)} vs ${pre.sd.toFixed(2)})`);
+const late = run({ [A.id]: { off: 18, r: 1 / 60, gs: 1, has: true, e: 0.98 } });
+assert.ok(Math.abs(late.mean - (18 + baseMean / 60)) < 0.15, `one minute left: his score plus 1/60 of a game (${late.mean.toFixed(2)} vs ${(18 + baseMean / 60).toFixed(2)})`);
+assert.ok(late.sd < 0.25 * pre.sd, `one minute left: almost no variance (${late.sd.toFixed(2)} vs ${pre.sd.toFixed(2)})`);
+const script = run({ [A.id]: { off: 10, r: 0.5, gs: 1.2, has: true, e: 0.5 } });
+assert.ok(Math.abs((script.mean - 10) / (half.mean - 10) - 1.2) < 0.06, 'game-script factor scales the remaining projection');
+const fin = run({ [A.id]: { off: 21.5, r: 0.0005, gs: 1, has: true, e: 1 } });
+assert.ok(Math.abs(fin.mean - 21.5) < 0.05 && fin.sd < 0.1, 'a finished game is just his score');
+
+// a stat line proves a questionable player is playing; no stat line late in the game makes it less likely
+const dq = buildPodsData([pod([quest.id], [C.id])], 'dk', { pPlay: {} }, {});
+const mq = (lv) => buildModel(dq, { ...engineSettings('dk', { pPlay: {}, mean: {}, actual: {}, params: { n: 1000 } }), live: lv });
+const pOf = (m) => m.pUp[m.allIdx.get(quest.id)];
+assert.ok(Math.abs(pOf(mq({})) - quest.p) < 1e-9);
+assert.equal(pOf(mq({ [quest.id]: { off: 3, r: 0.5, gs: 1, has: true, e: 0.5 } })), 1);
+assert.ok(pOf(mq({ [quest.id]: { off: 0, r: 0.3, gs: 1, has: false, e: 0.7 } })) < quest.p * 0.6, 'no touches by the fourth quarter');
+assert.equal(pOf(mq({ [quest.id]: { off: 0, r: 0.95, gs: 1, has: false, e: 0.05 } })), quest.p, 'too early to tell');
+console.log('live projection checks passed');

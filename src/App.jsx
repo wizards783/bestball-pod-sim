@@ -5,10 +5,12 @@ import { FORMATS, U, buildPodsData, engineSettings, getPlayer, withImport } from
 import { parseProjectionsCsv, loadProjImport, saveProjImport, impView } from './lab/projCsv.js';
 import { checkForNewerData, ageHours, builtMs, STALE_HOURS } from './data/refresh.js';
 import { runLiveCheck, nextCheckAt, loadLive, saveLive, emptyState, actualMaps, liveSummary } from './data/live.js';
+import { fetchLive } from './data/liveGame.js';
 import { flagMine, importCsvText } from './lab/importCsv.js';
 import Portfolio from './components/Portfolio.jsx';
 import PortfolioLeverage from './components/PortfolioLeverage.jsx';
 import ProjImport from './components/ProjImport.jsx';
+import LiveCard from './components/LiveCard.jsx';
 import Overview from './components/Overview.jsx';
 import Leverage from './components/Leverage.jsx';
 import Matrix from './components/Matrix.jsx';
@@ -16,7 +18,8 @@ import Slate from './components/Slate.jsx';
 import Editor from './components/Editor.jsx';
 import About from './components/About.jsx';
 
-const K = { store: 'bestball-portfolio-v2', res: 'bestball-portfolio-results-v2', settings: 'bestball-pod-sim-w15-v1', sel: 'bestball-selection-v2' };
+const K = { store: 'bestball-portfolio-v2', res: 'bestball-portfolio-results-v2', settings: 'bestball-pod-sim-w15-v1', sel: 'bestball-selection-v2', liveCfg: 'bestball-livegame-v1' };
+const DEFAULT_LIVE_CFG = { on: true, every: 2, strength: 1 };
 const load = (key, dflt) => { try { const v = JSON.parse(localStorage.getItem(key)); return v === null || v === undefined ? dflt : v; } catch (e) { return dflt; } };
 const save = (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)); return true; } catch (e) { return false; } };
 
@@ -44,8 +47,9 @@ function DataStamp({ dataMsg, onRefresh }) {
   );
 }
 
-function LiveStamp({ live, msg, onCheck }) {
+function LiveStamp({ live, msg, onCheck, snap, cfg }) {
   const sum = liveSummary(live);
+  const inPlay = cfg.on && snap ? snap.inPlay : 0;
   const nxt = nextCheckAt(live || emptyState(U.meta.season, U.meta.week));
   const fmtT = (t) => new Date(t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
   return (
@@ -55,6 +59,7 @@ function LiveStamp({ live, msg, onCheck }) {
       {nxt === null && sum.total ? <> · all games final</> : null}
       {' · '}<button type="button" className="linkbtn" onClick={onCheck}>check now</button>
       {msg ? <> · {msg}</> : null}
+      {inPlay > 0 ? <> · <span className="pill flag">LIVE</span> {inPlay} game{inPlay === 1 ? '' : 's'} in progress, projections updated {new Date(snap.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} (every {cfg.every} min)</> : null}
     </div>
   );
 }
@@ -84,6 +89,11 @@ export default function App() {
   const [projError, setProjError] = useState(null);
   const [projBusy, setProjBusy] = useState(false);
   const liveRef = useRef(live); liveRef.current = live;
+  const [liveCfg, setLiveCfg] = useState(() => ({ ...DEFAULT_LIVE_CFG, ...load(K.liveCfg, {}) }));   // in-game projections: on/off, poll interval, game-script strength
+  const [liveGame, setLiveGame] = useState(null);   // latest in-game snapshot (clock, score, points so far)
+  const [liveGameMsg, setLiveGameMsg] = useState('');
+  const liveGameRef = useRef(null);
+  const pollNow = useRef(null);
   const liveFail = useRef(0);
   const portJobs = useRef({});
   const portRef = useRef(port);
@@ -95,6 +105,7 @@ export default function App() {
   useEffect(() => { setStorageWarn(!save(K.store, store)); }, [store]);
   useEffect(() => { save(K.settings, settings); }, [settings]);
   useEffect(() => { save(K.sel, sel); }, [sel]);
+  useEffect(() => { save(K.liveCfg, liveCfg); }, [liveCfg]);
   useEffect(() => { save(K.res, port); }, [port]);
 
   // ------------------------------------------------------------------ keep projections / injury odds fresh
@@ -147,9 +158,38 @@ export default function App() {
     return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', onVisible); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dataVer]);
+  // ------------------------------------------------------------------ in-game projections
+  // While any game is in progress, re-read the clock, score and stats every few minutes and re-simulate only what is left of
+  // each game. Between games it just waits for the next kickoff; when a game ends it triggers the final-score lock.
+  useEffect(() => {
+    if (!liveCfg.on) { liveGameRef.current = null; setLiveGame(null); setLiveGameMsg(''); return undefined; }
+    let cancelled = false, timer = null;
+    const poll = async () => {
+      let delay = 2 * 60000;
+      try {
+        const prev = liveGameRef.current;
+        const snap = await fetchLive({ strength: liveCfg.strength });
+        if (cancelled) return;
+        liveGameRef.current = snap; setLiveGame(snap); setLiveGameMsg('');
+        if (prev && prev.inPlay > snap.inPlay) runLive(false);                  // a game just ended: lock its final score now
+        if (snap.inPlay > 0) delay = liveCfg.every * 60000;
+        else if (snap.nextStart) delay = Math.min(30 * 60000, Math.max(60000, snap.nextStart - Date.now() - 5 * 60000));
+        else delay = 0;
+      } catch (e) { if (cancelled) return; setLiveGameMsg('in-game update failed, will retry'); }
+      if (!cancelled && delay > 0) timer = setTimeout(poll, delay);
+    };
+    pollNow.current = () => { clearTimeout(timer); poll(); };
+    poll();
+    const onVisible = () => { if (document.visibilityState === 'visible' && (!liveGameRef.current || Date.now() - liveGameRef.current.at > 60000)) pollNow.current(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { cancelled = true; clearTimeout(timer); document.removeEventListener('visibilitychange', onVisible); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveCfg.on, liveCfg.every, liveCfg.strength, dataVer]);
+  const liveEntries = liveCfg.on && liveGame ? liveGame.entries : null;
+  const liveSig = useMemo(() => (liveEntries ? hash(JSON.stringify(liveEntries)) : ''), [liveEntries]);
   const liveMaps = useMemo(() => actualMaps(live), [live, dataVer]);
   // what the simulator sees: auto-locked final scores, with your own typed-in scores taking priority (DraftKings)
-  const simSettings = useMemo(() => ({ ...settings, actual: { ...liveMaps.dk, ...settings.actual }, actualUD: { ...liveMaps.ud, ...settings.actualUD }, projImport: impView(projImport) }), [settings, liveMaps, projImport]);
+  const simSettings = useMemo(() => ({ ...settings, actual: { ...liveMaps.dk, ...settings.actual }, actualUD: { ...liveMaps.ud, ...settings.actualUD }, projImport: impView(projImport), liveEntries }), [settings, liveMaps, projImport, liveEntries]);
   const onProjFile = async (file) => {
     setProjBusy(true); setProjError(null);
     try {
@@ -206,9 +246,9 @@ export default function App() {
     const pods = podsByFmt[fmt];
     const body = pods.map((p) => p.key + p.k + p.lineup + p.teams.map((t) => t.id + (t.mine ? '*' : '') + t.players.join('.')).join('|')).join('~');
     const p = settings.params;
-    return hash([body, JSON.stringify(settings.pPlay), JSON.stringify(fmt === 'dk' ? settings.mean : [settings.mean, settings.meanUD]), JSON.stringify(fmt === 'dk' ? simSettings.actual : simSettings.actualUD), p.portN, p.corrScale, p.volScale, U.meta.builtAt || U.meta.built, projImport ? projImport.at : 0, 'e4'].join('#'));
+    return hash([body, JSON.stringify(settings.pPlay), JSON.stringify(fmt === 'dk' ? settings.mean : [settings.mean, settings.meanUD]), JSON.stringify(fmt === 'dk' ? simSettings.actual : simSettings.actualUD), p.portN, p.corrScale, p.volScale, U.meta.builtAt || U.meta.built, projImport ? projImport.at : 0, liveSig, 'e5'].join('#'));
   };
-  const settingsKey = JSON.stringify([settings.pPlay, settings.mean, settings.meanUD, simSettings.actual, simSettings.actualUD, settings.params.portN, settings.params.corrScale, settings.params.volScale, projImport ? projImport.at : 0]);
+  const settingsKey = JSON.stringify([settings.pPlay, settings.mean, settings.meanUD, simSettings.actual, simSettings.actualUD, settings.params.portN, settings.params.corrScale, settings.params.volScale, projImport ? projImport.at : 0, liveSig]);
   useEffect(() => {
     const timers = [];
     ['dk', 'ud'].forEach((fmt) => {
@@ -238,7 +278,7 @@ export default function App() {
   const selKey = selEntry ? selEntry.pod.key + '|' + selEntry.team.id : null;
   const podData = useMemo(() => (selEntry ? buildPodsData([selEntry.pod], selEntry.format, simSettings, { selected: selEntry.team.id }) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [selKey, JSON.stringify(settings.pPlay), store.pods, dataVer, projImport]);
+    [selKey, JSON.stringify(settings.pPlay), store.pods, dataVer, projImport, liveSig]);
   const viewData = useMemo(() => (podData ? { ...podData, teams: podData.pods[0].teams } : null), [podData]);
   const slots = useMemo(() => (viewData ? teamSlots(viewData.teams) : {}), [viewData]);
   const modified = !isDefault(settings) || !!projImport;   // an uploaded projections file counts as a change vs. the built-in data
@@ -316,7 +356,7 @@ export default function App() {
         <div>
           <h1>Best Ball Pod Simulator · NFL Week 15, 2026</h1>
           <div className="sub">{nMine ? `${nMine} of your teams · ${store.pods.length} pods · ${formatsPresent.map((f) => FORMATS[f].name).join(' + ')}` : 'Upload your DraftKings / Underdog pod CSVs to begin'} · <DataStamp dataMsg={dataMsg} onRefresh={() => refreshData(true)} /></div>
-          <LiveStamp live={live} msg={liveMsg} onCheck={() => runLive(true)} />
+          <LiveStamp live={live} msg={liveMsg} onCheck={() => runLive(true)} snap={liveGame} cfg={liveCfg} />
         </div>
         <div className="status">
           {modified && <span className="pill flag">custom inputs</span>}
@@ -365,6 +405,7 @@ export default function App() {
       {result && viewData && tab === 'pod' && sub === 'leverage' && <Leverage key={selKey} data={viewData} result={result} slots={slots} />}
       {result && viewData && tab === 'pod' && sub === 'h2h' && <Matrix data={viewData} result={result} slots={slots} />}
       {result && viewData && tab === 'pod' && sub === 'slate' && <Slate key={selKey} data={viewData} result={result} slots={slots} />}
+      {tab === 'inputs' && <LiveCard cfg={liveCfg} setCfg={setLiveCfg} snap={liveGame} msg={liveGameMsg} onRefresh={() => pollNow.current && pollNow.current()} />}
       {tab === 'inputs' && <ProjImport imp={projImport} error={projError} busy={projBusy} onFile={onProjFile} onClear={clearProj} />}
       {tab === 'inputs' && <Editor players={inputPlayers} settings={settings} setSettings={setSettings} liveFinal={liveMaps} />}
       {tab === 'about' && <About />}

@@ -6,9 +6,10 @@
 //   player stat lines      : Sleeper stats endpoint (same player ids as the rest of the app)
 import { U } from '../lab/labData.js';
 
-const ESPN = 'https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard';
-const sleeperStats = (season, week) => `https://api.sleeper.com/stats/nfl/${season}/${week}?season_type=regular&position[]=QB&position[]=RB&position[]=WR&position[]=TE&order_by=pts_ppr`;
-const TEAM_FIX = { WSH: 'WAS', JAC: 'JAX', LA: 'LAR' };
+// NOTE: site.web.api.espn.com, not site.api.espn.com: the latter rejects browser (cross-origin) requests, this host allows them.
+export const ESPN = 'https://site.web.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard';
+export const sleeperStats = (season, week) => `https://api.sleeper.com/stats/nfl/${season}/${week}?season_type=regular&position[]=QB&position[]=RB&position[]=WR&position[]=TE&order_by=pts_ppr`;
+export const TEAM_FIX = { WSH: 'WAS', JAC: 'JAX', LA: 'LAR' };
 
 export const CHECK_AFTER_KICKOFF_H = 4;  // first look at a kickoff group this long after its last kickoff
 export const POLL_MINUTES = 10;          // then every this often until its games are final
@@ -87,8 +88,10 @@ export function nextCheckAt(state, now = Date.now()) {
 }
 
 // ------------------------------------------------------------------ one check
-async function getJson(url) {
-  const res = await fetch(url, { cache: 'no-store' });
+export async function getJson(url) {
+  // a plain GET on purpose: any extra request header (e.g. from `cache: 'no-store'`) forces a CORS preflight, which ESPN rejects (403).
+  // Both feeds are CDN-cached for only a few seconds, so this is still fresh.
+  const res = await fetch(url);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 }

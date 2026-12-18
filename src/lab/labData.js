@@ -181,7 +181,8 @@ export function buildPodsData(pods, fmt, settings, opts = {}) {
       }),
     };
   });
-  const rec = (p, rostered) => ({ id: p.id, name: p.name, pos: p.pos, team: p.team, game: p.game, opp: p.opp, home: p.home, depth: p.depth, mean: p[mk], baseMean: p[bk], sigLo: p.sigLo, sigHi: p.sigHi, p: p.p, pDefault: p.p, pNote: p.pNote || '', rostered, ownedBy: rostered ? (owners.get(p.id) || []) : [], custom: !!p.custom });
+  const rec = (p, rostered) => ({ id: p.id, name: p.name, pos: p.pos, team: p.team, game: p.game, opp: p.opp, home: p.home, depth: p.depth, mean: p[mk], baseMean: p[bk], sigLo: p.sigLo, sigHi: p.sigHi, p: p.p, pDefault: p.p, pNote: p.pNote || '', rostered, ownedBy: rostered ? (owners.get(p.id) || []) : [], custom: !!p.custom,
+    live: (settings.liveEntries && settings.liveEntries[fmt] && settings.liveEntries[fmt][p.id]) || null });
   const players = [...rost].map((id) => rec(view(getPlayer(id)), true));
   const boost = {};
   const ctx = new Set();
@@ -211,7 +212,7 @@ export function engineSettings(fmt, settings, extra = {}) {
     for (const [id, v] of Object.entries(settings.mean || {})) { const p = BY_ID.get(id); if (p && p.mean > 0) mean[id] = v * (p.meanUD / p.mean); }
     for (const [id, v] of Object.entries(settings.meanUD || {})) mean[id] = v;
   }
-  return { params: { ...settings.params, thresholds: FORMATS[fmt].thresholds, ...extra }, pPlay: settings.pPlay || {}, mean, actual: (fmt === 'dk' ? settings.actual : settings.actualUD) || {} };
+  return { params: { ...settings.params, thresholds: FORMATS[fmt].thresholds, ...extra }, pPlay: settings.pPlay || {}, mean, actual: (fmt === 'dk' ? settings.actual : settings.actualUD) || {}, live: (settings.liveEntries && settings.liveEntries[fmt]) || {} };
 }
 
 setUniverse(bundled);

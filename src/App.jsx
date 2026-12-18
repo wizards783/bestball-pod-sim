@@ -35,6 +35,27 @@ const POD_TABS = new Set(['pod']);
 const TABS = [['portfolio', 'Portfolio'], ['pleverage', 'Portfolio leverage'], ['search', 'Find by player'], ['pod', 'Pod overview'], ['inputs', 'Inputs'], ['about', 'Method']];
 const SUBS = [['overview', 'Overview & roster'], ['leverage', 'Leverage'], ['h2h', 'Head-to-head'], ['slate', 'Slate']];
 
+// ---------------------------------------------------------------- URL routing (hash based, so it works from a file and on GitHub Pages)
+//   #/portfolio   #/pleverage   #/search   #/inputs   #/about   #/pod/<overview|leverage|h2h|slate>/<podKey>/<teamId>
+const BASE_TITLE = typeof document !== 'undefined' ? document.title : '';
+const TAB_KEYS = new Set(TABS.map(([k]) => k));
+const SUB_KEYS = new Set(SUBS.map(([k]) => k));
+const unesc = (x) => { try { return decodeURIComponent(x); } catch (e) { return x; } };
+function parseRoute(h) {
+  const parts = String(h || '').replace(/^#\/?/, '').split('/').filter(Boolean).map(unesc);
+  const tab = TAB_KEYS.has(parts[0]) ? parts[0] : 'portfolio';
+  if (tab !== 'pod') return { tab, sub: 'overview', podKey: null, teamId: null };
+  return { tab, sub: SUB_KEYS.has(parts[1]) ? parts[1] : 'overview', podKey: parts[2] || null, teamId: parts[3] || null };
+}
+function routeHash(tab, sub, podKey, teamId) {
+  if (tab !== 'pod') return '#/' + tab;
+  return '#/pod/' + sub + (podKey && teamId ? '/' + encodeURIComponent(podKey) + '/' + encodeURIComponent(teamId) : '');
+}
+const routeTitle = (tab, sub) => {
+  const label = tab === 'pod' ? (SUBS.find(([k]) => k === sub) || [])[1] && 'Pod · ' + SUBS.find(([k]) => k === sub)[1] : (TABS.find(([k]) => k === tab) || [])[1];
+  return label ? label + ' · ' + BASE_TITLE : BASE_TITLE;
+};
+
 function DataStamp({ dataMsg, onRefresh }) {
   const when = new Date(builtMs()).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const age = ageHours();
@@ -66,13 +87,17 @@ function LiveStamp({ live, msg, onCheck, snap, cfg }) {
 }
 
 export default function App() {
-  const [tab, setTabRaw] = useState('portfolio');
-  const [sub, setSub] = useState('overview');
+  const [route0] = useState(() => parseRoute(window.location.hash));   // where the page was opened (deep link / refresh)
+  const [tab, setTabRaw] = useState(route0.tab);
+  const [sub, setSub] = useState(route0.sub);
   // 'overview' / 'leverage' / 'h2h' / 'slate' are subtabs of the Pod overview tab
   const setTab = (k) => { if (SUBS.some(([s]) => s === k)) { setSub(k); setTabRaw('pod'); } else setTabRaw(k); };
   const [settings, setSettings] = useState(loadSettings);
   const [store, setStore] = useState(() => load(K.store, { files: [], pods: [] }));
-  const [sel, setSel] = useState(() => load(K.sel, { podKey: null, teamId: null, fmt: 'dk' }));
+  const [sel, setSel] = useState(() => {
+    const saved = load(K.sel, { podKey: null, teamId: null, fmt: 'dk' });
+    return route0.podKey && route0.teamId ? { podKey: route0.podKey, teamId: route0.teamId, fmt: route0.podKey.split(':')[0] === 'ud' ? 'ud' : 'dk' } : saved;
+  });
   const [port, setPort] = useState(() => load(K.res, {}));
   const [portStatus, setPortStatus] = useState({});
   const [podRun, setPodRun] = useState(null);
@@ -246,6 +271,32 @@ export default function App() {
   const fmtView = selEntry ? selEntry.format : (formatsPresent[0] || 'dk');
   const selectTeam = (podKey, teamId) => { const e = myTeams.find((x) => x.pod.key === podKey && x.team.id === teamId); if (e) setSel({ podKey, teamId, fmt: e.format }); };
   const setFmt = (f) => { const e = myTeams.find((x) => x.format === f); if (e) setSel({ podKey: e.pod.key, teamId: e.team.id, fmt: f }); };
+
+  // Browser history: every tab / subtab / team change is its own history entry, so back, forward and refresh work.
+  const myTeamsRef = useRef(myTeams); myTeamsRef.current = myTeams;
+  const lastHash = useRef(null);        // the URL this effect last saw or wrote: if the address bar differs, back/forward moved it
+  const wantHash = routeHash(tab, sub, selEntry && selEntry.pod.key, selEntry && selEntry.team.id);
+  useEffect(() => {
+    const here = window.location.hash || '#/portfolio';
+    document.title = routeTitle(tab, sub);
+    if (here === wantHash) { lastHash.current = here; return; }
+    // first sync, or the address bar moved under us (back/forward landed on a URL we then corrected): replace, don't add an entry
+    if (lastHash.current === null || here !== lastHash.current) window.history.replaceState(null, '', wantHash);
+    else { window.history.pushState(null, '', wantHash); window.scrollTo(0, 0); }
+    lastHash.current = wantHash;
+  }, [wantHash]);                       // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const onNav = () => {
+      const r = parseRoute(window.location.hash);
+      setTabRaw(r.tab); setSub(r.sub);
+      if (r.tab === 'pod' && r.podKey && r.teamId) {
+        const e = myTeamsRef.current.find((x) => x.pod.key === r.podKey && x.team.id === r.teamId);
+        if (e) setSel({ podKey: r.podKey, teamId: r.teamId, fmt: e.format });
+      }
+    };
+    window.addEventListener('popstate', onNav);
+    return () => window.removeEventListener('popstate', onNav);   // popstate also fires when the hash is edited by hand
+  }, []);
 
   // ------------------------------------------------------------------ portfolio runs (all pods of a format, light mode)
   const sigFor = (fmt) => {

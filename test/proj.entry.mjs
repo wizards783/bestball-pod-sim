@@ -79,7 +79,11 @@ assert.equal(get(withDk, A.id).mean, 31.5, 'ceiling does not move the mean');
 // and it moves the sim: pushing the QB/WR projections way up raises team "me" and lowers its rival's odds
 const SET = { pPlay: {}, mean: {}, actual: {}, params: { n: 20000, corrScale: 1, volScale: 1 } };
 const sim = (d) => runSim(buildModel(d, engineSettings('dk', SET, {}))).teams;
-const t0 = sim(base), t1 = sim(withDk);
+// projections set relative to each player's CURRENT built-in mean, so this holds whatever data the build refreshed to
+const up = (pl, d) => `${pl.name},${pl.pos},${fix(pl.team)},${(pl.mean + d).toFixed(1)},${(pl.meanUD + d).toFixed(1)}`;
+const bigImp = parseProjectionsCsv(['Player,Pos,Team,DK Proj,Half PPR Proj', up(A, 10), up(B, 8), up(quest, 4)].join('\n'), 'big.csv');
+const withBig = buildPodsData([P], 'dk', { pPlay: {}, projImport: bigImp }, {});
+const t0 = sim(base), t1 = sim(withBig);
 console.log(`team "me" avg: ${t0[0].mean.toFixed(1)} -> ${t1[0].mean.toFixed(1)} | adv ${(t0[0].pAdv * 100).toFixed(1)}% -> ${(t1[0].pAdv * 100).toFixed(1)}%`);
 assert.ok(t1[0].mean > t0[0].mean + 2, 'imported (higher) projections raise the team average');
 

@@ -78,7 +78,8 @@ assert.equal(buildLiveEntries(games, []).games.length, 0, 'a final game with no 
 // 5. the engine: simulate only the rest of the game
 const A = U.players.filter((p) => p.pos === 'QB' && p.p === 1).sort((a, b) => b.mean - a.mean)[0];
 const C = U.players.find((p) => p.pos === 'RB' && p.p === 1 && p.team !== A.team);
-const quest = U.players.find((p) => p.p > 0.3 && p.p < 0.7 && ['RB', 'WR', 'TE'].includes(p.pos) && p.mean > 5);
+const quest = U.players.find((p) => p.p === 1 && ['RB', 'WR', 'TE'].includes(p.pos) && p.mean > 5 && p.id !== C.id);   // made 50% to play below, so this never depends on who is questionable in the refreshed data
+const Q = 0.5;
 const pod = (ids1, ids2) => ({ key: 'p1', k: 1, lineup: 'std', contest: 'T', contestShort: 'T', podNo: 1, size: 2, fee: 0, prize: 0, teams: [{ id: 'a', user: 'me', mine: true, players: ids1 }, { id: 'b', user: 'rival', players: ids2 }] });
 const P = pod([A.id], [C.id]);
 const data = buildPodsData([P], 'dk', { pPlay: {} }, {});
@@ -99,10 +100,10 @@ assert.ok(Math.abs(fin.mean - 21.5) < 0.05 && fin.sd < 0.1, 'a finished game is 
 
 // a stat line proves a questionable player is playing; no stat line late in the game makes it less likely
 const dq = buildPodsData([pod([quest.id], [C.id])], 'dk', { pPlay: {} }, {});
-const mq = (lv) => buildModel(dq, { ...engineSettings('dk', { pPlay: {}, mean: {}, actual: {}, params: { n: 1000 } }), live: lv });
+const mq = (lv) => buildModel(dq, { ...engineSettings('dk', { pPlay: { [quest.id]: Q }, mean: {}, actual: {}, params: { n: 1000 } }), live: lv });
 const pOf = (m) => m.pUp[m.allIdx.get(quest.id)];
-assert.ok(Math.abs(pOf(mq({})) - quest.p) < 1e-9);
+assert.ok(Math.abs(pOf(mq({})) - Q) < 1e-9);
 assert.equal(pOf(mq({ [quest.id]: { off: 3, r: 0.5, gs: 1, has: true, e: 0.5 } })), 1);
-assert.ok(pOf(mq({ [quest.id]: { off: 0, r: 0.3, gs: 1, has: false, e: 0.7 } })) < quest.p * 0.6, 'no touches by the fourth quarter');
-assert.equal(pOf(mq({ [quest.id]: { off: 0, r: 0.95, gs: 1, has: false, e: 0.05 } })), quest.p, 'too early to tell');
+assert.ok(pOf(mq({ [quest.id]: { off: 0, r: 0.3, gs: 1, has: false, e: 0.7 } })) < Q * 0.6, 'no touches by the fourth quarter');
+assert.equal(pOf(mq({ [quest.id]: { off: 0, r: 0.95, gs: 1, has: false, e: 0.05 } })), Q, 'too early to tell');
 console.log('live projection checks passed');

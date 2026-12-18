@@ -91,20 +91,28 @@ export function buildLiveEntries(games, rows, { players = U.players, gameInfo = 
   return { entries: { dk, ud }, games: summary };
 }
 
-// One poll. Returns { at, inPlay, entries, games, nextStart }. nextStart = kickoff (ms) of the next game not yet started.
+// A game that ended this recently can still have stats worth one more read (its last plays, stat corrections). Older finals are
+// already locked in by the final-score check, so they never need the stats endpoint again.
+export const RECENT_FINAL_HOURS = 5.5;
+
+// One poll. Returns { at, inPlay, entries, games, nextStart, overdue }.
+//   nextStart = kickoff (ms) of the next game not yet started;  overdue = a game is past its kickoff time but ESPN has not flipped it to "in" yet.
+// The stats endpoint (Sleeper) is only called while a game is in progress or just ended. Otherwise only ESPN's scoreboard is read.
 export async function fetchLive({ strength = 1, now = Date.now() } = {}) {
   const json = await getJson(ESPN);
   const wk = json && json.week ? json.week.number : null;
-  const empty = { at: now, inPlay: 0, entries: { dk: {}, ud: {} }, games: [], nextStart: null };
+  const empty = { at: now, inPlay: 0, entries: { dk: {}, ud: {} }, games: [], nextStart: null, overdue: false };
   if (wk !== U.meta.week) return empty;
   const games = parseLiveGames(json);
   const inPlay = games.filter((g) => g.state === 'in').length;
   const upcoming = games.filter((g) => g.state === 'pre' && g.start > now).map((g) => g.start).sort((a, b) => a - b);
   const nextStart = upcoming.length ? upcoming[0] : null;
-  if (!games.some((g) => g.state === 'in' || g.state === 'post')) return { ...empty, nextStart };
+  const overdue = games.some((g) => g.state === 'pre' && g.start <= now);
+  const needStats = inPlay > 0 || games.some((g) => g.state === 'post' && now - g.start < RECENT_FINAL_HOURS * 3600000);
+  if (!needStats) return { ...empty, nextStart, overdue };
   const rows = await getJson(sleeperStats(U.meta.season, wk));
   const out = buildLiveEntries(games, rows, { strength });
-  return { at: now, inPlay, nextStart, ...out };
+  return { at: now, inPlay, nextStart, overdue, ...out };
 }
 
 // how many players the simulator is treating as mid-game

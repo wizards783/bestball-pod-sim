@@ -1,6 +1,7 @@
 // Tests for in-game (live) projections: the maths, the ESPN/Sleeper -> per-player entries, and the engine using them.
 import assert from 'node:assert/strict';
-import { remainingSeconds, parseLiveGames, buildLiveEntries } from '../src/data/liveGame.js';
+import { remainingSeconds, parseLiveGames, buildLiveEntries, fetchLive } from '../src/data/liveGame.js';
+import { bestBallPoints } from '../src/lab/standings.js';
 import { scriptTilt, scriptFactor, sigmaRem, posteriorActive, SCRIPT_K } from '../src/sim/liveMath.js';
 import { U, buildPodsData, engineSettings } from '../src/lab/labData.js';
 import { buildModel, runSim } from '../src/sim/engine.js';
@@ -107,3 +108,41 @@ assert.equal(pOf(mq({ [quest.id]: { off: 3, r: 0.5, gs: 1, has: true, e: 0.5 } }
 assert.ok(pOf(mq({ [quest.id]: { off: 0, r: 0.3, gs: 1, has: false, e: 0.7 } })) < Q * 0.6, 'no touches by the fourth quarter');
 assert.equal(pOf(mq({ [quest.id]: { off: 0, r: 0.95, gs: 1, has: false, e: 0.05 } })), Q, 'too early to tell');
 console.log('live projection checks passed');
+
+// 6. standings: best-ball points so far
+{
+  const it = (pos, pts) => ({ pos, pts });
+  const std = [it('QB', 10), it('QB', 30), it('RB', 8), it('RB', 20), it('RB', 15), it('WR', 12), it('WR', 9), it('WR', 7), it('WR', 18), it('TE', 5), it('TE', 6)];
+  // QB 30, RB 20+15, WR 18+12+9, TE 6, FLEX = best leftover (RB 8 vs WR 7 vs TE 5 -> 8)
+  assert.equal(bestBallPoints(std, false), 30 + 35 + 39 + 6 + 8, 'standard lineup');
+  // superflex: 2 WR (18, 12), FLEX = best leftover non-QB (WR 9), SUPERFLEX = max(next non-QB 8, backup QB 10) = 10, QB 30
+  assert.equal(bestBallPoints(std, true), 30 + 35 + 30 + 6 + 9 + 10, 'superflex lineup uses the backup QB when he beats the next flex');
+  assert.equal(bestBallPoints([], false), 0); assert.equal(bestBallPoints([it('QB', 12.5)], true), 12.5, 'short rosters are fine');
+}
+
+// 7. the stats endpoint (Sleeper) is only read while a game is in progress or has just ended; idle polls only touch ESPN's scoreboard
+{
+  const H = 3600000, now = Date.parse('2026-12-20T15:00:00Z');
+  const calls = [];
+  const ev2 = (id, state, startMs) => ({
+    id, date: new Date(startMs).toISOString(),
+    status: { clock: 600, displayClock: '10:00', period: 2, type: { name: 'X', state, completed: state === 'post', shortDetail: 'x' } },
+    competitions: [{ competitors: [{ homeAway: 'home', score: '7', team: { abbreviation: 'LAC' } }, { homeAway: 'away', score: '3', team: { abbreviation: 'SF' } }] }],
+  });
+  let board2 = null;
+  globalThis.fetch = async (url) => { calls.push(String(url)); const u = String(url); return { ok: true, json: async () => (u.includes('espn.com') ? board2 : []) }; };
+  const poll = async (events) => { calls.length = 0; board2 = { week: { number: U.meta.week }, events }; const snap = await fetchLive({ now }); return { snap, espn: calls.filter((u) => u.includes('espn.com')).length, sleeper: calls.filter((u) => u.includes('sleeper.com')).length }; };
+  let r = await poll([ev2('1', 'pre', now + 26 * H)]);
+  assert.deepEqual([r.espn, r.sleeper], [1, 0], 'nothing started: scoreboard only'); assert.equal(r.snap.nextStart, now + 26 * H); assert.equal(r.snap.overdue, false);
+  r = await poll([ev2('1', 'in', now - H)]);
+  assert.deepEqual([r.espn, r.sleeper], [1, 1], 'game in progress: stats are read'); assert.equal(r.snap.inPlay, 1);
+  r = await poll([ev2('1', 'post', now - 10 * H), ev2('2', 'pre', now + 2 * H)]);
+  assert.deepEqual([r.espn, r.sleeper], [1, 0], 'only old finals: stats are not read'); assert.equal(r.snap.nextStart, now + 2 * H);
+  r = await poll([ev2('1', 'post', now - 3.5 * H)]);
+  assert.deepEqual([r.espn, r.sleeper], [1, 1], 'a game that just ended gets one last stats read');
+  r = await poll([ev2('1', 'pre', now - 60000)]);
+  assert.deepEqual([r.espn, r.sleeper], [1, 0], 'past kickoff but still "pre": no stats yet'); assert.equal(r.snap.overdue, true, 'flagged so the page looks again soon');
+  calls.length = 0; board2 = { week: { number: 99 }, events: [ev2('1', 'in', now - H)] };
+  await fetchLive({ now }); assert.equal(calls.filter((u) => u.includes('sleeper.com')).length, 0, 'a different week: nothing read');
+}
+console.log('standings + polling checks passed');

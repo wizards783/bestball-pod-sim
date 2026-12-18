@@ -174,8 +174,12 @@ export default function App() {
         if (cancelled) return;
         liveGameRef.current = snap; setLiveGame(snap); setLiveGameMsg('');
         if (prev && prev.inPlay > snap.inPlay) runLive(false);                  // a game just ended: lock its final score now
+        // in progress: every N minutes. Past kickoff but ESPN has not flipped it yet: look again in a minute.
+        // Otherwise sleep until ~5 minutes before the next kickoff (re-syncing at least hourly in case the computer slept); no game left: stop.
+        // Between games only ESPN's scoreboard is ever read; the stats endpoint is only touched while a game is in progress or just ended.
         if (snap.inPlay > 0) delay = liveCfg.every * 60000;
-        else if (snap.nextStart) delay = Math.min(30 * 60000, Math.max(60000, snap.nextStart - Date.now() - 5 * 60000));
+        else if (snap.overdue) delay = 60000;
+        else if (snap.nextStart) delay = Math.min(3600000, Math.max(60000, snap.nextStart - Date.now() - 5 * 60000));
         else delay = 0;
       } catch (e) { if (cancelled) return; setLiveGameMsg('in-game update failed, will retry'); }
       if (!cancelled && delay > 0) timer = setTimeout(poll, delay);
@@ -408,7 +412,7 @@ export default function App() {
           {SUBS.map(([k, l]) => <button key={k} role="tab" aria-pressed={sub === k} onClick={() => setSub(k)}>{l}</button>)}
         </div>
       )}
-      {result && viewData && tab === 'pod' && sub === 'overview' && <Overview key={selKey} data={viewData} result={result} baseline={baseline} slots={slots} goTo={setTab} settings={settings} setSettings={setSettings} />}
+      {result && viewData && tab === 'pod' && sub === 'overview' && <Overview key={selKey} data={viewData} result={result} baseline={baseline} slots={slots} goTo={setTab} settings={settings} setSettings={setSettings} pins={selEntry.format === 'dk' ? simSettings.actual : simSettings.actualUD} liveMap={liveEntries ? liveEntries[selEntry.format] : null} inPlay={!!(liveCfg.on && liveGame && liveGame.inPlay > 0)} />}
       {result && viewData && tab === 'pod' && sub === 'leverage' && <Leverage key={selKey} data={viewData} result={result} slots={slots} />}
       {result && viewData && tab === 'pod' && sub === 'h2h' && <Matrix data={viewData} result={result} slots={slots} />}
       {result && viewData && tab === 'pod' && sub === 'slate' && <Slate key={selKey} data={viewData} result={result} slots={slots} />}

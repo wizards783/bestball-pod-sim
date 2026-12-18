@@ -4,6 +4,7 @@ import { DensityChart, Legend } from './charts.jsx';
 import { swings } from './lev.js';
 import { FORMATS } from '../lab/labData.js';
 import TeamDetail from './TeamDetail.jsx';
+import Standings from './Standings.jsx';
 
 function Delta({ cur, base, unit = 'pp' }) {
   if (base === undefined || base === null || Math.abs(cur - base) < 0.0005) return null;
@@ -11,7 +12,7 @@ function Delta({ cur, base, unit = 'pp' }) {
   return <small style={{ color: d > 0 ? 'var(--pos-ink)' : 'var(--neg-ink)' }}>{d > 0 ? '▲' : '▼'}{Math.abs(d * 100).toFixed(1)}</small>;
 }
 
-export default function Overview({ data, result, baseline, slots, goTo, settings, setSettings }) {
+export default function Overview({ data, result, baseline, slots, goTo, settings, setSettings, pins, liveMap, inPlay }) {
   const [active, setActive] = useState(null);
   const teams = result.teams;
   const meIdx = teams.findIndex((t) => t.isMe);
@@ -48,6 +49,8 @@ export default function Overview({ data, result, baseline, slots, goTo, settings
         <div className="kpi"><div className="l">{cutName(k)} score to beat</div><div className="v">{num(result.bar.q[2], 0)}</div><div className="d">middle 50%: {num(result.bar.q[1], 0)}–{num(result.bar.q[3], 0)}</div></div>
         <div className="kpi"><div className="l">Dead roster spots</div><div className="v">{dead.length}<span style={{ fontSize: 14, fontWeight: 400 }}> of {nPlayers}</span></div><div className="d">out / IR / not on a team</div></div>
       </div>
+
+      <Standings data={data} result={result} pins={pins} liveMap={liveMap} inPlay={inPlay} />
 
       <div className={'grid' + (size > 6 ? '' : ' g2')}>
         <div className="card">

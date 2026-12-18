@@ -8,7 +8,7 @@ const POS = ['QB', 'RB', 'WR', 'TE'];
 // Everything about one team in the pod (defaults to yours): score profile, where its points come from,
 // the full roster with projections / play chance / how often each player starts, stacks, and the
 // score-needed-to-advance curve. Pick any other team in the pod from the selector.
-export default function TeamDetail({ data, result, slots, settings, setSettings }) {
+export default function TeamDetail({ data, result, slots, settings, setSettings, pins }) {
   const meIdx = result.teams.findIndex((t) => t.isMe);
   const [ti, setTi] = useState(meIdx);
   const r = result.teams[ti] || result.teams[meIdx];
@@ -26,6 +26,9 @@ export default function TeamDetail({ data, result, slots, settings, setSettings 
     return { pos, n: ms.length, live: ms.filter((m) => effP(m.id) > 0).length, pts: ms.reduce((a, m) => a + m.avgContrib, 0) };
   });
   const totalPts = posRows.reduce((a, x) => a + x.pts, 0) || 1;
+  // a locked player (final game, or a score typed on the Inputs tab) shows his actual points in place of the projection
+  const actualOf = (id) => { const v = pins ? pins[id] : undefined; return v === undefined || v === null || v === '' || Number.isNaN(Number(v)) ? null : Number(v); };
+  const anyFinal = members.some((m) => actualOf(m.id) !== null);
   const anyLive = members.some((m) => m.p && m.p.live && m.p.live.r > 0.002);
   const sorted = [...members].sort((a, b) => POS.indexOf(a.pos) - POS.indexOf(b.pos) || b.avgContrib - a.avgContrib);
   const dead = members.filter((m) => effP(m.id) === 0);
@@ -77,19 +80,20 @@ export default function TeamDetail({ data, result, slots, settings, setSettings 
 
       <div className="card">
         <h2>Roster</h2>
-        <div className="cap">Proj = mean {fmt.name} points if he plays.{anyLive ? <> <b>So far</b> and <b>Live proj</b> show games in progress: points banked, plus the rest of his projection scaled for time left and game script.</> : null} <b>Plays %</b> is editable (shared with the Inputs tab; applies to every team). <b>In lineup</b> = share of simulations he lands in the best-ball lineup; <b>Avg pts</b> = what he adds on average, including weeks he sits. Lineup slots are chosen automatically: {lineup === 'sf' ? 'QB, 2 RB, 2 WR, TE, FLEX, SUPERFLEX' : 'QB, 2 RB, 3 WR, TE, FLEX'}.</div>
+        <div className="cap">Proj = mean {fmt.name} points if he plays.{anyFinal ? <> A <b style={{ color: 'var(--final-ink)' }}>green</b> number is his actual score: his game is final (or you typed a score), so it replaces the projection.</> : null}{anyLive ? <> <b>So far</b> and <b>Live proj</b> show games in progress: points banked, plus the rest of his projection scaled for time left and game script.</> : null} <b>Plays %</b> is editable (shared with the Inputs tab; applies to every team). <b>In lineup</b> = share of simulations he lands in the best-ball lineup; <b>Avg pts</b> = what he adds on average, including weeks he sits. Lineup slots are chosen automatically: {lineup === 'sf' ? 'QB, 2 RB, 2 WR, TE, FLEX, SUPERFLEX' : 'QB, 2 RB, 3 WR, TE, FLEX'}.</div>
         <div className="tbl-wrap">
           <table className="tbl">
-            <thead><tr><th>Pos</th><th>Player</th><th>Game</th><th className="num">Proj</th>{anyLive && <th className="num" title="Fantasy points he has scored so far in a game in progress">So far</th>}{anyLive && <th className="num" title="Points so far + the rest of his projection, scaled for time left and game script (0 for a player who is out)">Live proj</th>}<th className="num">Plays %</th><th className="num">In lineup</th><th className="num">Avg pts counted</th><th>Also on</th><th>Note</th></tr></thead>
+            <thead><tr><th>Pos</th><th>Player</th><th>Game</th><th className="num">{anyFinal ? 'Proj / actual' : 'Proj'}</th>{anyLive && <th className="num" title="Fantasy points he has scored so far in a game in progress">So far</th>}{anyLive && <th className="num" title="Points so far + the rest of his projection, scaled for time left and game script (0 for a player who is out)">Live proj</th>}<th className="num">Plays %</th><th className="num">In lineup</th><th className="num">Avg pts counted</th><th>Also on</th><th>Note</th></tr></thead>
             <tbody>{sorted.map((m) => {
               const pv = effP(m.id);
+              const act = actualOf(m.id);
               const others = m.p.ownedBy.filter((n) => n !== r.name);
               return (
                 <tr key={m.id} className={pv === 0 ? 'out' : ''}>
                   <td><span className={'pill pos-' + m.pos}>{m.pos}</span></td>
                   <td className="nm"><b>{m.name}</b> <span className="tiny">{m.team || 'no team'}</span></td>
                   <td className="tiny">{m.g ? `${m.p.home ? 'vs' : '@'} ${m.p.opp} · ${m.g.day} ${m.g.time.replace(' ET', '')}` : '–'}</td>
-                  <td className="num">{m.p.mean ? num(m.p.mean) : '–'}</td>
+                  <td className="num">{act !== null ? <b style={{ color: 'var(--final-ink)' }} title="Actual score: this player's game is final">{num(act)}</b> : (m.p.mean ? num(m.p.mean) : '–')}</td>
                   {anyLive && <td className="num">{m.p.live ? num(m.p.live.off) : ''}</td>}
                   {anyLive && <td className="num">{m.p.live ? <b>{num(m.p.live.off + (m.p.live.has ? 1 : pv) * (m.p.mean || 0) * m.p.live.r * m.p.live.gs)}</b> : ''}</td>}
                   <td className="num"><input type="number" min="0" max="100" step="5" value={Math.round(pv * 100)} onChange={(e) => setPlay(m.id, e.target.value === '' ? null : Math.max(0, Math.min(100, +e.target.value)) / 100)} style={settings.pPlay[m.id] !== undefined ? { borderColor: 'var(--accent)' } : null} /></td>

@@ -115,7 +115,7 @@ export default function Overview({ data, result, baseline, slots, goTo, settings
         </ul>
       </div>
 
-      <TeamDetail data={data} result={result} slots={slots} settings={settings} setSettings={setSettings} />
+      <TeamDetail data={data} result={result} slots={slots} settings={settings} setSettings={setSettings} pins={pins} />
     </div>
   );
 }

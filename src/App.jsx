@@ -10,6 +10,10 @@ import { flagMine, importCsvText } from './lab/importCsv.js';
 import Portfolio from './components/Portfolio.jsx';
 import PortfolioLeverage from './components/PortfolioLeverage.jsx';
 import PlayerSearch from './components/PlayerSearch.jsx';
+import LiveBoard from './components/LiveBoard.jsx';
+import { loadHistory, saveHistory, recordSnapshot, insertReading, emptyHistory } from './lab/history.js';
+import { buildCheckpoints, covered } from './lab/checkpoints.js';
+import { buildAxis } from './lab/timeAxis.js';
 import ProjImport from './components/ProjImport.jsx';
 import LiveCard from './components/LiveCard.jsx';
 import Overview from './components/Overview.jsx';
@@ -32,7 +36,7 @@ function loadSettings() {
 function hash(str) { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
 
 const POD_TABS = new Set(['pod']);
-const TABS = [['portfolio', 'Portfolio'], ['pleverage', 'Portfolio leverage'], ['search', 'Find by player'], ['pod', 'Pod overview'], ['inputs', 'Inputs'], ['about', 'Method']];
+const TABS = [['portfolio', 'Portfolio'], ['board', 'Live board'], ['pleverage', 'Portfolio leverage'], ['search', 'Find by player'], ['pod', 'Pod overview'], ['inputs', 'Inputs'], ['about', 'Method']];
 const SUBS = [['overview', 'Overview & roster'], ['leverage', 'Leverage'], ['h2h', 'Head-to-head'], ['slate', 'Slate']];
 
 // ---------------------------------------------------------------- URL routing (hash based, so it works from a file and on GitHub Pages)
@@ -119,6 +123,9 @@ export default function App() {
   const [liveGame, setLiveGame] = useState(null);   // latest in-game snapshot (clock, score, points so far)
   const [liveGameMsg, setLiveGameMsg] = useState('');
   const liveGameRef = useRef(null);
+  const [hist, setHist] = useState(() => loadHistory(U.meta.season, U.meta.week));   // every team's advance odds over the week
+  const histRef = useRef(hist);
+  const [cpTick, setCpTick] = useState(0);
   const [search, setSearch] = useState({ picked: [], mode: 'all', scope: 'mine', fmtF: 'all', sort: { key: 'adv', dir: -1 } });   // Find by player
   const pollNow = useRef(null);
   const liveFail = useRef(0);
@@ -317,11 +324,12 @@ export default function App() {
         if (portJobs.current[fmt]) portJobs.current[fmt].cancel();
         setPortStatus((s) => ({ ...s, [fmt]: { running: true, progress: 0.001 } }));
         const data = buildPodsData(pods, fmt, simSettings, { groupByContest: true });
+        const stamp = { rec: liveSig, fin: Object.keys(liveMaps.dk).length, ip: liveGame ? liveGame.inPlay : 0 };   // the live state these odds were computed from
         const job = startSim(data, engineSettings(fmt, simSettings, { n: settings.params.portN, light: true }), (pr) => setPortStatus((s) => ({ ...s, [fmt]: { running: true, progress: pr } })));
         portJobs.current[fmt] = job;
         job.promise.then((result) => {
           if (portJobs.current[fmt] !== job) return;
-          setPort((p) => ({ ...p, [fmt]: { sig, result, labels: data.groups, at: Date.now() } }));
+          setPort((p) => ({ ...p, [fmt]: { sig, result, labels: data.groups, at: Date.now(), ...stamp } }));
           setPortStatus((s) => ({ ...s, [fmt]: { running: false, progress: 1 } }));
         }).catch((e) => { if (portJobs.current[fmt] === job && e.message !== 'cancelled') { setError(e.message); setPortStatus((s) => ({ ...s, [fmt]: { running: false, progress: 0 } })); } });
       }, 500));
@@ -330,6 +338,58 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [podsByFmt, settingsKey, dataVer]);
   useEffect(() => () => { Object.values(portJobs.current).forEach((j) => j && j.cancel()); }, []);
+
+  // ------------------------------------------------------------------ odds history (chart + live board "change" column)
+  const seenAt = useRef({ dk: port.dk && port.dk.at, ud: port.ud && port.ud.at });   // results restored from storage are not new readings
+  useEffect(() => {
+    let h = histRef.current, changed = false;
+    ['dk', 'ud'].forEach((fmt) => {
+      const p = port[fmt];
+      if (!p || !p.result || !p.at || p.at === seenAt.current[fmt]) return;
+      seenAt.current[fmt] = p.at;
+      const keys = [], probs = [];
+      let i = 0;
+      podsByFmt[fmt].forEach((pod) => pod.teams.forEach((t) => { const tr = p.result.teams[i++]; if (tr) { keys.push(pod.key + '|' + t.id); probs.push(tr.pAdv); } }));
+      if (keys.length !== p.result.teams.length) return;   // pods changed since this run started
+      const h2 = recordSnapshot(h, fmt, keys, probs, { t: p.at, rec: p.rec, fin: p.fin || 0, ip: p.ip || 0 });
+      if (h2 !== h) { h = h2; changed = true; }
+    });
+    if (changed) { histRef.current = h; setHist(h); const kept = saveHistory(h); if (kept && kept !== h) { histRef.current = kept; setHist(kept); } }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [port]);
+  // the game-time axis: windows built from the kickoff times in the saved schedule
+  const gameStarts = useMemo(() => Object.values((live && live.games) || {}).map((g) => g.start).filter(Boolean), [live]);
+  const axis = useMemo(() => buildAxis(gameStarts), [gameStarts.join(',')]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Readings nobody was around to take: just before the first kickoff, and the end of each set of games. Whichever of those the history
+  // lacks gets re-simulated with exactly the scores that were final at that moment (nothing in progress) and filed at that time.
+  const cps = useMemo(() => buildCheckpoints(live, U.players), [live]);
+  const cpTried = useRef({});
+  const cpBusy = useRef(false);
+  useEffect(() => {
+    if (!axis || cpBusy.current || Date.now() < axis.first) return;
+    for (const fmt of ['dk', 'ud']) {
+      const pods = podsByFmt[fmt], p = port[fmt];
+      if (!pods.length || !p || !p.result || p.result.teams.length !== pods.reduce((s, x) => s + x.teams.length, 0)) continue;   // pods not settled yet
+      const tag = pods.map((x) => x.key + x.teams.length).join('|');
+      const cp = cps.find((c) => !covered(histRef.current[fmt].snaps, c, axis.first) && cpTried.current[fmt + c.rec] !== tag);
+      if (!cp) continue;
+      cpTried.current[fmt + cp.rec] = tag;
+      cpBusy.current = true;
+      const bset = { ...settings, actual: fmt === 'dk' ? cp.pins.dk : {}, actualUD: fmt === 'ud' ? cp.pins.ud : {}, projImport: impView(projImport), liveEntries: null };
+      const data = buildPodsData(pods, fmt, bset, { groupByContest: true });
+      startSim(data, engineSettings(fmt, bset, { n: settings.params.portN, light: true }), () => {}).promise.then((result) => {
+        const keys = [], probs = [];
+        let i = 0;
+        pods.forEach((pod) => pod.teams.forEach((t) => { const tr = result.teams[i++]; if (tr) { keys.push(pod.key + '|' + t.id); probs.push(tr.pAdv); } }));
+        const h2 = insertReading(histRef.current, fmt, keys, probs, { t: cp.t, rec: cp.rec, fin: cp.fin, ip: 0 });
+        if (h2 !== histRef.current) { histRef.current = h2; setHist(h2); const kept = saveHistory(h2); if (kept && kept !== h2) { histRef.current = kept; setHist(kept); } }
+      }).catch(() => { cpTried.current[fmt + cp.rec] = null; }).finally(() => { cpBusy.current = false; setCpTick((x) => x + 1); });
+      return;                                  // one at a time; the effect runs again when this one lands
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [axis, port, cps, cpTick]);
+  const clearHistory = () => { const e = emptyHistory(U.meta.season, U.meta.week); histRef.current = e; setHist(e); saveHistory(e); seenAt.current = { dk: null, ud: null }; cpTried.current = {}; setPort((p) => ({ ...p })); };
 
   // ------------------------------------------------------------------ single-pod run for the selected team
   const selKey = selEntry ? selEntry.pod.key + '|' + selEntry.team.id : null;
@@ -448,6 +508,10 @@ export default function App() {
         <Portfolio store={{ files }} onFiles={onFiles} removeFile={removeFile} setUsername={setUsername} uploading={uploading} uploadError={uploadError}
           fmt={fmtView} setFmt={setFmt} formatsPresent={formatsPresent} port={port[fmtView]} status={portStatus[fmtView]} entries={podsByFmt[fmtView]} selectTeam={selectTeam} goTo={setTab} />
       )}
+      {tab === 'board' && (
+        <LiveBoard podsByFmt={podsByFmt} port={port} status={portStatus} simSettings={simSettings} live={live} liveGame={liveGame} hist={hist} axis={axis}
+          selectTeam={selectTeam} goTo={setTab} clearHistory={clearHistory} />
+      )}
       {tab === 'pleverage' && (
         <PortfolioLeverage ports={port} status={portStatus} podsByFmt={podsByFmt} formatsPresent={formatsPresent} goTo={setTab} />
       )}
@@ -463,7 +527,7 @@ export default function App() {
           {SUBS.map(([k, l]) => <button key={k} role="tab" aria-pressed={sub === k} onClick={() => setSub(k)}>{l}</button>)}
         </div>
       )}
-      {result && viewData && tab === 'pod' && sub === 'overview' && <Overview key={selKey} data={viewData} result={result} baseline={baseline} slots={slots} goTo={setTab} settings={settings} setSettings={setSettings} pins={selEntry.format === 'dk' ? simSettings.actual : simSettings.actualUD} liveMap={liveEntries ? liveEntries[selEntry.format] : null} inPlay={!!(liveCfg.on && liveGame && liveGame.inPlay > 0)} />}
+      {result && viewData && tab === 'pod' && sub === 'overview' && <Overview key={selKey} data={viewData} result={result} baseline={baseline} slots={slots} goTo={setTab} settings={settings} setSettings={setSettings} pins={selEntry.format === 'dk' ? simSettings.actual : simSettings.actualUD} liveMap={liveEntries ? liveEntries[selEntry.format] : null} inPlay={!!(liveCfg.on && liveGame && liveGame.inPlay > 0)} hist={hist} axis={axis} />}
       {result && viewData && tab === 'pod' && sub === 'leverage' && <Leverage key={selKey} data={viewData} result={result} slots={slots} />}
       {result && viewData && tab === 'pod' && sub === 'h2h' && <Matrix data={viewData} result={result} slots={slots} />}
       {result && viewData && tab === 'pod' && sub === 'slate' && <Slate key={selKey} data={viewData} result={result} slots={slots} />}

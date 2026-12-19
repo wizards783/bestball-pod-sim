@@ -5,6 +5,7 @@ import { swings } from './lev.js';
 import { FORMATS } from '../lab/labData.js';
 import TeamDetail from './TeamDetail.jsx';
 import Standings from './Standings.jsx';
+import PodOddsChart from './PodOddsChart.jsx';
 
 function Delta({ cur, base, unit = 'pp' }) {
   if (base === undefined || base === null || Math.abs(cur - base) < 0.0005) return null;
@@ -12,7 +13,7 @@ function Delta({ cur, base, unit = 'pp' }) {
   return <small style={{ color: d > 0 ? 'var(--pos-ink)' : 'var(--neg-ink)' }}>{d > 0 ? '▲' : '▼'}{Math.abs(d * 100).toFixed(1)}</small>;
 }
 
-export default function Overview({ data, result, baseline, slots, goTo, settings, setSettings, pins, liveMap, inPlay }) {
+export default function Overview({ data, result, baseline, slots, goTo, settings, setSettings, pins, liveMap, inPlay, hist, axis }) {
   const [active, setActive] = useState(null);
   const teams = result.teams;
   const meIdx = teams.findIndex((t) => t.isMe);
@@ -51,6 +52,7 @@ export default function Overview({ data, result, baseline, slots, goTo, settings
       </div>
 
       <Standings data={data} result={result} pins={pins} liveMap={liveMap} inPlay={inPlay} />
+      <PodOddsChart data={data} result={result} slots={slots} hist={hist} axis={axis} />
 
       <div className={'grid' + (size > 6 ? '' : ' g2')}>
         <div className="card">

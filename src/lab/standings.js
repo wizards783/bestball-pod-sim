@@ -13,3 +13,20 @@ export function bestBallPoints(items, sf = false) {
   if (sf) s += Math.max(at(pool, 1), at(g.QB, 1));    // SUPERFLEX: next best non-QB, or the backup QB
   return s;
 }
+
+// Live ranking inside one pod. rows = [{ cur, proj }] (points banked so far, simulated final score); k = how many advance.
+// Competition ranking (teams level on points share a rank: 1, 2, 2, 4), live ties ordered by projected points.
+// margin = live points ahead of the first team out (when in a spot) or behind the last team in (when not).
+export function rankPod(rows, k) {
+  const v = (x) => Math.round(x * 100);
+  const rLive = rows.map((r) => 1 + rows.filter((o) => v(o.cur) > v(r.cur)).length);
+  const rProj = rows.map((r) => 1 + rows.filter((o) => v(o.proj) > v(r.proj)).length);
+  const tieLive = rows.map((r) => rows.filter((o) => v(o.cur) === v(r.cur)).length > 1);
+  const order = rows.map((_, i) => i).sort((a, b) => rLive[a] - rLive[b] || rows[b].proj - rows[a].proj);
+  const kk = Math.min(k, rows.length), inLast = order[kk - 1], outFirst = order[kk];
+  const inSpot = new Set(order.slice(0, kk));
+  return rows.map((r, i) => ({
+    rLive: rLive[i], rProj: rProj[i], tieLive: tieLive[i], inSpot: inSpot.has(i),
+    margin: inSpot.has(i) ? (outFirst !== undefined ? r.cur - rows[outFirst].cur : null) : r.cur - rows[inLast].cur,
+  }));
+}

@@ -37,6 +37,13 @@ export function getPlayer(id) {
   customCache.set(id, p);
   return p;
 }
+// Chance a rostered player is active under the current settings (uploaded projections and your own Plays % edits included).
+export function playChance(id, fmt, settings) {
+  const p = getPlayer(id);
+  if (!p) return 0;
+  const o = settings && settings.pPlay ? settings.pPlay[id] : undefined;
+  return o !== undefined ? o : withImport(p, fmt, settings && settings.projImport).p;
+}
 export const FORMATS = {
   dk: { key: 'dk', name: 'DraftKings', short: 'DK', rounds: 20, scoring: 'PPR · +3 bonus at 100 rush/rec yds and 300 pass yds', thresholds: [130, 150, 165, 180] },
   ud: { key: 'ud', name: 'Underdog', short: 'UD', rounds: 18, scoring: 'Half PPR · no yardage bonuses', thresholds: [110, 125, 140, 155] },

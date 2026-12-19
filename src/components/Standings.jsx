@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { num, pct } from '../util.js';
-import { bestBallPoints } from '../lab/standings.js';
+import { bestBallPoints, rankPod } from '../lab/standings.js';
 
 // Pod standings: best-ball points banked so far (live) next to the simulated final score (projected). Sort by either; both always show.
 export default function Standings({ data, result, pins, liveMap, inPlay }) {
@@ -14,15 +14,8 @@ export default function Standings({ data, result, pins, liveMap, inPlay }) {
       name: t.name, isMe: t.isMe, proj: t.mean, adv: t.pAdv,
       cur: bestBallPoints(data.teams[i].players.map((q) => { const p = byId.get(q.id); return { pos: p ? p.pos : '', pts: ptsOf(q.id) }; }), sf),
     }));
-    // competition ranking: teams level on points share a rank (1, 2, 2, 4); ties on live points are ordered by projected points
-    const rank = (f) => { const v = (x) => Math.round(x[f] * 100); return (r) => 1 + base.filter((o) => v(o) > v(r)).length; };
-    const rLive = rank('cur'), rProj = rank('proj');
-    const withRanks = base.map((r) => ({ ...r, rLive: rLive(r), rProj: rProj(r), tieLive: base.filter((o) => Math.round(o.cur * 100) === Math.round(r.cur * 100)).length > 1 }));
-    // live margin to the advance line: how far ahead of the first team out (if in a spot) or behind the last team in (if not)
-    const byLive = [...withRanks].sort((a, b) => a.rLive - b.rLive || b.proj - a.proj);
-    const kk = Math.min(k, byLive.length), inLast = byLive[kk - 1], outFirst = byLive[kk];
-    const inSpot = new Set(byLive.slice(0, kk).map((r) => r.name));
-    return withRanks.map((r) => ({ ...r, margin: inSpot.has(r.name) ? (outFirst ? r.cur - outFirst.cur : null) : r.cur - inLast.cur }));
+    const rk = rankPod(base, k);
+    return base.map((r, i) => ({ ...r, ...rk[i] }));
   }, [data, result, pins, liveMap, byId, k, sf]);
 
   const shown = [...rows].sort((a, b) => (key === 'live' ? a.rLive - b.rLive || b.proj - a.proj : a.rProj - b.rProj || b.cur - a.cur));

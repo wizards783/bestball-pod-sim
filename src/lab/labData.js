@@ -44,6 +44,14 @@ export function playChance(id, fmt, settings) {
   const o = settings && settings.pPlay ? settings.pPlay[id] : undefined;
   return o !== undefined ? o : withImport(p, fmt, settings && settings.projImport).p;
 }
+// A rostered player as the simulator sees him right now: uploaded projections applied, your Plays % edit on top.
+export function playerView(id, fmt, settings) {
+  const p = getPlayer(id);
+  if (!p) return null;
+  const v = withImport(p, fmt, settings && settings.projImport);
+  const o = settings && settings.pPlay ? settings.pPlay[id] : undefined;
+  return o !== undefined ? { ...v, p: o } : v;
+}
 export const FORMATS = {
   dk: { key: 'dk', name: 'DraftKings', short: 'DK', rounds: 20, scoring: 'PPR · +3 bonus at 100 rush/rec yds and 300 pass yds', thresholds: [130, 150, 165, 180] },
   ud: { key: 'ud', name: 'Underdog', short: 'UD', rounds: 18, scoring: 'Half PPR · no yardage bonuses', thresholds: [110, 125, 140, 155] },

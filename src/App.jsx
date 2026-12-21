@@ -11,6 +11,8 @@ import Portfolio from './components/Portfolio.jsx';
 import PortfolioLeverage from './components/PortfolioLeverage.jsx';
 import PlayerSearch from './components/PlayerSearch.jsx';
 import LiveBoard from './components/LiveBoard.jsx';
+import Needs from './components/Needs.jsx';
+import { useNeeds } from './lab/useNeeds.js';
 import { loadHistory, saveHistory, recordSnapshot, insertReading, emptyHistory } from './lab/history.js';
 import { buildCheckpoints, covered } from './lab/checkpoints.js';
 import { buildAxis } from './lab/timeAxis.js';
@@ -36,7 +38,7 @@ function loadSettings() {
 function hash(str) { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
 
 const POD_TABS = new Set(['pod']);
-const TABS = [['portfolio', 'Portfolio'], ['board', 'Live board'], ['pleverage', 'Portfolio leverage'], ['search', 'Find by player'], ['pod', 'Pod overview'], ['inputs', 'Inputs'], ['about', 'Method']];
+const TABS = [['portfolio', 'Portfolio'], ['board', 'Live board'], ['needs', 'What you need'], ['pleverage', 'Portfolio leverage'], ['search', 'Find by player'], ['pod', 'Pod overview'], ['inputs', 'Inputs'], ['about', 'Method']];
 const SUBS = [['overview', 'Overview & roster'], ['leverage', 'Leverage'], ['h2h', 'Head-to-head'], ['slate', 'Slate']];
 
 // ---------------------------------------------------------------- URL routing (hash based, so it works from a file and on GitHub Pages)
@@ -126,6 +128,7 @@ export default function App() {
   const [hist, setHist] = useState(() => loadHistory(U.meta.season, U.meta.week));   // every team's advance odds over the week
   const histRef = useRef(hist);
   const [cpTick, setCpTick] = useState(0);
+  const [needsCfg, setNeedsCfg] = useState({ goal: 'adv', min: 0.25, fmt: 'all', preview: false });   // What you need
   const [search, setSearch] = useState({ picked: [], mode: 'all', scope: 'mine', fmtF: 'all', sort: { key: 'adv', dir: -1 } });   // Find by player
   const pollNow = useRef(null);
   const liveFail = useRef(0);
@@ -357,6 +360,11 @@ export default function App() {
     if (changed) { histRef.current = h; setHist(h); const kept = saveHistory(h); if (kept && kept !== h) { histRef.current = kept; setHist(kept); } }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [port]);
+  // "What you need" unlocks when only two games are left (or on request, as a preview)
+  const gsum = liveSummary(live);
+  const needsUnlocked = gsum.total > 0 && gsum.total - gsum.final <= 2;
+  const needsActive = needsUnlocked || needsCfg.preview;
+  const needs = useNeeds({ enabled: tab === 'needs' && needsActive, cfg: needsCfg, podsByFmt, port, simSettings });
   // the game-time axis: windows built from the kickoff times in the saved schedule
   const gameStarts = useMemo(() => Object.values((live && live.games) || {}).map((g) => g.start).filter(Boolean), [live]);
   const axis = useMemo(() => buildAxis(gameStarts), [gameStarts.join(',')]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -483,7 +491,7 @@ export default function App() {
         </div>
       </div>
       <div className="tabs" role="tablist">
-        {TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className="tab" onClick={() => setTab(k)}>{l}</button>)}
+        {TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={'tab' + (k === 'needs' && !needsActive ? ' locked' : '')} title={k === 'needs' && !needsActive ? `Unlocks when only 2 games are left (${gsum.final} of ${gsum.total || '?'} are final)` : undefined} onClick={() => setTab(k)}>{l}</button>)}
       </div>
       {error && <div className="note">Simulation error: {error}</div>}
       {storageWarn && <div className="note">Your uploads are too large to save in this browser's storage, so they won't survive a refresh. Remove files you no longer need.</div>}
@@ -511,6 +519,12 @@ export default function App() {
       {tab === 'board' && (
         <LiveBoard podsByFmt={podsByFmt} port={port} status={portStatus} simSettings={simSettings} live={live} liveGame={liveGame} hist={hist} axis={axis}
           selectTeam={selectTeam} goTo={setTab} clearHistory={clearHistory} />
+      )}
+      {tab === 'needs' && (
+        store.pods.length
+          ? <Needs items={needs.items} status={needs.status} refresh={needs.refresh} cfg={needsCfg} setCfg={setNeedsCfg} live={live} active={needsActive}
+              selectTeam={selectTeam} goTo={setTab} formatsPresent={formatsPresent} />
+          : <div className="card">Upload a DraftKings or Underdog pods CSV on the <a href="#" onClick={(e) => { e.preventDefault(); setTab('portfolio'); }}>Portfolio</a> tab first.</div>
       )}
       {tab === 'pleverage' && (
         <PortfolioLeverage ports={port} status={portStatus} podsByFmt={podsByFmt} formatsPresent={formatsPresent} goTo={setTab} />

@@ -324,6 +324,21 @@ export function* runGen(model) {
   const adv = new Uint8Array(nT);
   const h2h = light ? null : teams.map((t) => new Float64Array(pods[t.pod].teamIdx.length));
   const cutS = light ? null : pods.map(() => new Float32Array(N));
+  // trace (params.trace): keep, for every simulated week, each team's total, the advance cut of its pod, and the scores of the
+  // flagged team's players, so conditional questions ("if he scores 17+, how often do I advance?") can be answered afterwards
+  const trI = params.trace ? teams.findIndex((t) => t.isMe) : -1;
+  const tracing = trI >= 0;
+  const trTot = tracing ? teams.map(() => new Float32Array(N)) : null;
+  const trCut = tracing ? pods.map(() => new Float32Array(N)) : null;
+  const trMem = tracing ? teams[trI].members : null;
+  const trSc = tracing ? trMem.map(() => new Float32Array(N)) : null;
+  // players not on the flagged team that can still move (not pinned to a final score), with the teams in the pod that hold them
+  const trOth = [];
+  if (tracing) {
+    const mineSet = new Set(trMem), owners = new Map();
+    teams.forEach((t, ti) => t.members.forEach((i) => { if (!owners.has(i)) owners.set(i, []); owners.get(i).push(ti); }));
+    owners.forEach((own, i) => { if (!mineSet.has(i) && Number.isNaN(pinned[i])) trOth.push({ i, owners: own, scores: new Float32Array(N) }); });
+  }
 
   // "my teams" bookkeeping: how many of my teams advance in a given simulated week
   const mineList = [];
@@ -424,6 +439,7 @@ export function* runGen(model) {
       sc[i] = x + liveOff[i];
       bin[i] = zi < -ZC ? 1 : zi > ZC ? 3 : 2;
     }
+    if (tracing) { for (let a = 0; a < trMem.length; a++) trSc[a][s] = sc[trMem[a]]; for (let a = 0; a < trOth.length; a++) trOth[a].scores[s] = sc[trOth[a].i]; }
     // lineups
     for (let t = 0; t < nT; t++) {
       let v;
@@ -436,6 +452,7 @@ export function* runGen(model) {
         totals[t][s] = v;
       }
       tot[t] = v; sum[t] += v; sum2[t] += v * v;
+      if (tracing) trTot[t][s] = v;
     }
     // rank inside each pod
     for (let p = 0; p < pods.length; p++) {
@@ -443,6 +460,7 @@ export function* runGen(model) {
       for (let a = 0; a < m; a++) order[a] = a;
       for (let a = 1; a < m; a++) { const v = order[a]; let b = a - 1; while (b >= 0 && tot[ts[order[b]]] < tot[ts[v]]) { order[b + 1] = order[b]; b--; } order[b + 1] = v; }
       if (!light) cutS[p][s] = tot[ts[order[k - 1]]];
+      if (tracing) trCut[p][s] = tot[ts[order[k - 1]]];
       for (let r = 0; r < m; r++) {
         const t = ts[order[r]];
         rankCnt[t][r]++;
@@ -472,7 +490,7 @@ export function* runGen(model) {
     if ((s + 1) % chunk === 0) yield (s + 1) / N;
   }
 
-  return summarize(model, { N, light, sum, sum2, totals, cutS, rankCnt, advCnt, h2h, startCnt, sumContrib, sumScore, playCnt, binCnt, binTop2, binScore, advHist, groupHist, mineList, groupMine, pbCnt, pbAdv });
+  return summarize(model, { N, light, sum, sum2, totals, cutS, rankCnt, advCnt, h2h, startCnt, sumContrib, sumScore, playCnt, binCnt, binTop2, binScore, advHist, groupHist, mineList, groupMine, pbCnt, pbAdv, trace: tracing ? { N, team: trI, tot: trTot, cut: trCut, scores: trSc, members: trMem.map((i) => ({ id: sp[i].id, name: sp[i].name, pos: sp[i].pos, team: sp[i].team })), podOf: teams.map((t) => t.pod), names: teams.map((t) => t.name), others: trOth.map((o) => ({ id: sp[o.i].id, name: sp[o.i].name, pos: sp[o.i].pos, team: sp[o.i].team, owners: o.owners, scores: o.scores })) } : null });
 }
 
 export function runSim(model, onProgress) {
@@ -499,7 +517,7 @@ export function poissonBinomial(ps) {
 }
 
 function summarize(model, acc) {
-  const { N, light, sum, sum2, totals, cutS, rankCnt, advCnt, h2h, startCnt, sumContrib, sumScore, playCnt, binCnt, binTop2, binScore, advHist, groupHist, mineList, groupMine, pbCnt, pbAdv } = acc;
+  const { N, light, sum, sum2, totals, cutS, rankCnt, advCnt, h2h, startCnt, sumContrib, sumScore, playCnt, binCnt, binTop2, binScore, advHist, groupHist, mineList, groupMine, pbCnt, pbAdv, trace } = acc;
   const { teams, pods, sp, n } = model;
   const nT = teams.length;
 
@@ -537,7 +555,7 @@ function summarize(model, acc) {
       mean, sd,
     };
   };
-  if (light) return { N, light: true, shrink: model.shrink, liveCount: model.liveCount, teams: teams.map((_, t) => mk(t)), portfolio };
+  if (light) return { N, light: true, shrink: model.shrink, liveCount: model.liveCount, teams: teams.map((_, t) => mk(t)), portfolio, trace };
 
   // shared histogram bins
   let lo = Infinity, hi = -Infinity;

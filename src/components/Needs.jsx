@@ -3,6 +3,7 @@ import { FORMATS } from '../lab/labData.js';
 import { headline, MIN_OPP } from '../sim/needs.js';
 import { etLabel } from '../lab/timeAxis.js';
 import { liveSummary } from '../data/live.js';
+import { bestBallLineup } from '../lab/standings.js';
 import { num, pct } from '../util.js';
 
 const r1 = (x) => (Math.round(x * 10) / 10).toFixed(1);
@@ -58,6 +59,33 @@ export default function Needs({ items, status, refresh, cfg, setCfg, live, activ
   );
 }
 
+// The lineup each team holds right now (banked points) and, for everyone still to finish, the score he has to reach before he adds anything
+function buildBoard(res, a, me) {
+  const idxs = [me, ...a.opps.map((o) => o.idx)];
+  return idxs.map((j) => {
+    const rows = (res.left[j] || []).map((l) => {
+      const inf = res.info[j + '|' + l.id];
+      return inf ? { ...l, ...inf, pBeat: a.beat ? a.beat[j + '|' + l.id] : null } : null;
+    }).filter(Boolean);
+    const lineup = bestBallLineup(res.rost[j] || [], res.sf).map((l) => ({ slot: l.slot, name: l.item ? l.item.name : null, pts: l.pts }));
+    const opp = a.opps.find((o) => o.idx === j);
+    return { j, mine: j === me, name: j === me ? 'You' : res.names[j], chance: opp ? opp.pGoal : null, banked: res.cur[j], rows, lineup };
+  });
+}
+// "A, B, C vs 6.8 for your FLEX (Smith)": everyone still to finish, grouped by the lineup spot he is up against
+function groupText(rows, mine) {
+  const who = mine ? 'your' : 'their';
+  const groups = new Map();
+  rows.forEach((r) => {
+    const key = (r.slot || '') + '|' + (r.replaces ? r.replaces.name : '');
+    if (!groups.has(key)) groups.set(key, { r, names: [], top: 0 });
+    const g = groups.get(key); g.names.push(r.name); g.top = Math.max(g.top, r.proj);
+  });
+  return [...groups.values()].sort((a, b) => b.top - a.top).map(({ r, names }) => (r.replaces
+    ? `${names.join(', ')} vs ${r1(r.replaces.pts)} for ${who} ${r.slot} (${r.replaces.name})`
+    : `${names.join(', ')} to fill ${who} empty ${r.slot || 'spot'}`)).join('; ');
+}
+
 function PodCard({ it, goal, open, onOpen }) {
   const res = it.res && !it.res.error ? it.res : null;
   const a = res ? res[goal] : null;
@@ -67,6 +95,7 @@ function PodCard({ it, goal, open, onOpen }) {
   const leftOf = useMemo(() => { const m = {}; if (res) res.left.forEach((l, j) => { m[j] = l; }); return m; }, [res]);
   const projOf = (id) => { const l = myLeft.find((x) => x.id === id); return l ? l.proj : null; };
   const label = `${it.pod.contestShort} · pod ${it.pod.podNo}`;
+  const board = useMemo(() => (res && res[goal] ? buildBoard(res, res[goal], meIdx) : []), [res, goal, meIdx]);
   return (
     <div className="card">
       <div className="controls" style={{ marginTop: 0 }}>
@@ -80,9 +109,30 @@ function PodCard({ it, goal, open, onOpen }) {
         : !a ? <div className="muted">Analysing…</div>
           : (
             <>
-              <p style={{ margin: '8px 0', fontWeight: 600 }}>{headline(a, goalWord)}</p>
+              <p style={{ margin: '8px 0 4px', fontWeight: 600 }}>{headline(a, goalWord)}</p>
+              {board.map((b) => (
+                <div key={b.j} className="tiny" style={{ margin: '2px 0' }}>
+                  <b>{b.mine ? 'You' : b.name}</b>{b.chance !== null ? ` (${pct(b.chance, 0)})` : ''}: {b.rows.length ? groupText(b.rows, b.mine) : 'nothing left to play'}.
+                </div>
+              ))}
               <details open={open}>
                 <summary className="tiny">Show the details</summary>
+                <div className="tiny" style={{ marginTop: 8 }}><b>Where each lineup stands</b> <span style={{ color: 'var(--text-secondary)' }}>(banked points; for each player still to finish: the score he needs before he adds anything to that lineup, each measured on his own, and how often he gets there)</span></div>
+                {board.map((b) => (
+                  <div key={b.j} style={{ margin: '8px 0' }}>
+                    <div className="tiny"><b>{b.mine ? 'Your team' : b.name}</b> · {num(b.banked)} banked{b.chance !== null ? ` · ${pct(b.chance, 0)} to ${goalWord}` : ''}</div>
+                    <div className="tiny" style={{ color: 'var(--text-secondary)' }}>{b.lineup.map((l) => `${l.slot} ${l.name ? `${l.name} ` : ''}${r1(l.pts)}`).join(' · ')}</div>
+                    {b.rows.length > 0 && (
+                      <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Still to finish</th><th className="num">Proj</th><th className="num">Has</th><th className="num">Must beat</th><th>Replaces</th><th className="num">Gets there</th></tr></thead>
+                        <tbody>{b.rows.map((r) => (
+                          <tr key={r.id}><td><b>{r.name}</b> <span className="tiny">{r.pos} {r.team}</span></td>
+                            <td className="num">{num(r.proj)}</td><td className="num">{r.has > 0 ? num(r.has) : '–'}</td>
+                            <td className="num">{r.bar < 0.05 ? 'any' : `${r1(r.bar)}+`}</td>
+                            <td className="tiny">{r.replaces ? `${r.slot} · ${r.replaces.name} (${r1(r.replaces.pts)})` : `empty ${r.slot || 'spot'}`}</td>
+                            <td className="num">{r.pBeat === null || r.pBeat === undefined ? '–' : pct(r.pBeat, 0)}</td></tr>))}</tbody></table></div>
+                    )}
+                  </div>
+                ))}
                 <p className="cap" style={{ marginTop: 6 }}>
                   You have <b>{num(a.me)}</b> banked and expect <b>{num(a.toCome)}</b> more. {goal === 'win' ? 'The best other team usually finishes' : `Finishing ${it.pod.k === 1 ? 'first' : `top ${it.pod.k}`} usually takes`} <b>{num(a.cut.med)}</b> (middle half {num(a.cut.lo, 0)}–{num(a.cut.hi, 0)}).
                   {a.score.x50 ? (a.score.x50.any ? ' You are at even odds or better already.' : <> It is a coin flip at a final score of <b>{num(a.score.x50.x)}</b> ({num(Math.max(0, a.score.x50.x - a.me))} more than banked){a.score.x80 ? <>, and 80% at <b>{num(a.score.x80.x)}</b> ({num(Math.max(0, a.score.x80.x - a.me))} more)</> : null}.</>) : ' No final score is reachable at even odds.'}
@@ -130,7 +180,6 @@ function PodCard({ it, goal, open, onOpen }) {
                         <td className="num">{num(o.toCome)} / {num(a.toCome)}</td><td className="num">{pct(1 - o.pAhead, 0)}</td>
                         <td className="tiny">{(leftOf[o.idx] || []).slice(0, 4).map((l) => `${l.name} (${num(l.proj)})`).join(', ') || 'none'}</td></tr>))}</tbody></table></div>
                 )}
-                <div className="tiny" style={{ marginTop: 8 }}>Your players left: {myLeft.length ? myLeft.map((l) => `${l.name} (${num(l.proj)}${l.has > 0 ? `, has ${num(l.has)}` : ''})`).join(', ') : 'none'}.</div>
               </details>
             </>
           )}

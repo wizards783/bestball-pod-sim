@@ -166,22 +166,37 @@ export function analyze(trace, goal, ctx) {
     path.push({ kind: c.kind, text: c.text, ids: c.ids, p: best.p, pHit: best.pHit });
   }
 
+  // chance each remaining player clears the bar the caller computed for him on a given team: ctx.bars = { teamIdx: { playerId: bar } }
+  const beat = {};
+  if (ctx.bars) {
+    const arr = new Map();
+    mineAll.forEach((m) => arr.set(String(m.id), m.scores));
+    (trace.others || []).forEach((o) => { if (!arr.has(String(o.id))) arr.set(String(o.id), o.scores); });
+    Object.entries(ctx.bars).forEach(([tj, m]) => Object.entries(m).forEach(([pid, bar]) => {
+      const sc = arr.get(String(pid));
+      if (!sc) return;
+      let c = 0; for (let s = 0; s < N; s++) if (sc[s] > bar) c++;
+      beat[tj + '|' + pid] = c / N;
+    }));
+  }
+
   const tab = (r, dir) => ({ id: r.x.id, name: r.x.name, pos: r.x.pos, team: r.x.team, owners: r.x.owners, ...r.c, dir });
   return {
     goal, p, target, me: ctx.cur[me], toCome: mean(T) - ctx.cur[me],
     cut: { lo: cq(0.25), med: cq(0.5), hi: cq(0.75) },
     score: { x50: sc[0], x80: sc[1] },
     mine: mineR.slice(0, 6).map((r) => tab(r, 1)), against: theirR.slice(0, 6).map((r) => tab(r, -1)),
-    opps, path,
+    opps, path, beat, nLeft: ctx.nLeft === undefined ? null : ctx.nLeft,
   };
 }
 
 export function headline(a, word) {
   const goalWord = word || (a.goal === 'win' ? 'win the pod' : 'advance');
+  if (a.nLeft === 0) return `You have nothing left to play (final lineup ${r1(a.me)}); what is left is how the other teams' remaining players do`;
   if (!a.path.length) {
     const sc = a.p >= 0.5 ? a.score.x80 : a.score.x50;
     if (sc && !sc.any) return `A final lineup score of ${r1(sc.x)}+ ${a.p >= 0.5 ? 'makes it 80% safe' : 'puts you at even odds'} (${r1(Math.max(0, sc.x - a.me))} more than you have banked)`;
-    return 'No single player or matchup decides it; it comes down to the remaining games as a whole';
+    return 'No single player or matchup decides it: see what each remaining player has to beat below';
   }
   const last = a.path[a.path.length - 1];
   return `Need ${a.path.map((s) => s.text).join(', and ')} (${Math.round(last.p * 100)}% to ${goalWord} if that happens)`;

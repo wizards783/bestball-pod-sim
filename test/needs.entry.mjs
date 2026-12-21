@@ -82,6 +82,28 @@ const rng = (seed) => () => { seed = (seed * 1664525 + 1013904223) % 4294967296;
   console.log('synthetic 4 ok:', headline(a), '| target', a.target.toFixed(2));
 }
 
+// ---- nothing left to play: the headline says so instead of "no single player decides it"
+{
+  const N = 2000;
+  const me = new Float32Array(N).fill(199.9), R = new Float32Array(N).fill(150), cut = new Float32Array(N).fill(150);
+  const a = analyze({ N, team: 0, tot: [me, R], cut: [cut], podOf: [0, 0], scores: [], others: [], members: [] }, 'win', { cur: [199.9, 150], names: ['me', 'Rival'], oppP: [0.98, 0.02], nLeft: 0, bars: {} });
+  assert.ok(/nothing left to play \(final lineup 199\.9\)/.test(headline(a, 'win')), headline(a, 'win'));
+  console.log('nothing-left ok:', headline(a, 'win'));
+}
+
+// ---- beat chances: P(player clears the bar the caller gives for his team)
+{
+  const N = 10000, rnd = rng(5);
+  const A = new Float32Array(N), K = new Float32Array(N), me = new Float32Array(N), R = new Float32Array(N), cut = new Float32Array(N);
+  for (let s = 0; s < N; s++) { A[s] = rnd() * 20; K[s] = rnd() * 10; me[s] = 100 + A[s]; R[s] = 105 + K[s]; cut[s] = R[s]; }
+  const trace = { N, team: 0, tot: [me, R], cut: [cut], podOf: [0, 0], scores: [A], members: [{ id: 'A', name: 'Gibbs', pos: 'RB', team: 'D' }],
+    others: [{ id: 'K', name: 'Walker', pos: 'RB', team: 'S', owners: [1], scores: K }] };
+  const a = analyze(trace, 'adv', { cur: [50, 50], names: ['me', 'Rival'], oppP: [0.5, 0.5], bars: { 0: { A: 15 }, 1: { K: 5 } }, nLeft: 1 });
+  assert.ok(Math.abs(a.beat['0|A'] - 0.25) < 0.02, 'Gibbs beats 15 about a quarter of the time: ' + a.beat['0|A']);
+  assert.ok(Math.abs(a.beat['1|K'] - 0.5) < 0.02, 'Walker beats 5 about half the time: ' + a.beat['1|K']);
+  console.log('beat chances ok');
+}
+
 // ---- the real engine: the trace agrees with the ordinary summary
 {
   const text = fs.readFileSync(new URL('./fixtures/dk_sample.csv', import.meta.url), 'utf8');

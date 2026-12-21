@@ -14,6 +14,39 @@ export function bestBallPoints(items, sf = false) {
   return s;
 }
 
+// The same lineup, slot by slot: [{ slot, item, pts }], item = the player filling it (null = empty slot). Items need { pos, pts }.
+export function bestBallLineup(items, sf = false) {
+  const by = { QB: [], RB: [], WR: [], TE: [] };
+  for (const it of items) if (by[it.pos]) by[it.pos].push(it);
+  for (const k of Object.keys(by)) by[k].sort((a, b) => b.pts - a.pts);
+  const out = [];
+  const take = (slot, it) => out.push({ slot, item: it || null, pts: it ? it.pts : 0 });
+  const wReq = sf ? 2 : 3;
+  take('QB', by.QB[0]); take('RB', by.RB[0]); take('RB', by.RB[1]);
+  for (let i = 0; i < wReq; i++) take('WR', by.WR[i]);
+  take('TE', by.TE[0]);
+  const pool = [...by.RB.slice(2), ...by.WR.slice(wReq), ...by.TE.slice(1)].sort((a, b) => b.pts - a.pts);
+  take('FLEX', pool[0]);
+  if (sf) { const q = by.QB[1], p1 = pool[1]; take('SUPERFLEX', q && (!p1 || q.pts > p1.pts) ? q : p1); }
+  return out;
+}
+
+// What a player still to finish has to score before he adds anything to this lineup (items = the roster WITHOUT him), and what he would replace.
+// -> { bar, slot, replaces: item | null (empty slot) } or null if he can't crack a lineup at all.
+export function crackBar(items, sf, pos) {
+  const base = bestBallPoints(items, sf);
+  const probe = { pos, pts: 0, probe: true };
+  const gain = (x) => { probe.pts = x; return bestBallPoints([...items, probe], sf) - base; };
+  if (gain(300) <= 1e-9) return null;
+  let bar = 0;
+  if (gain(0.001) <= 1e-9) { let lo = 0, hi = 300; for (let i = 0; i < 45; i++) { const mid = (lo + hi) / 2; if (gain(mid) > 1e-9) hi = mid; else lo = mid; } bar = hi; }
+  probe.pts = bar + 0.05;
+  const before = bestBallLineup(items, sf), after = bestBallLineup([...items, probe], sf);
+  const slot = after.find((l) => l.item === probe);
+  const gone = before.find((l) => l.item && !after.some((a) => a.item === l.item));
+  return { bar, slot: slot ? slot.slot : null, replaces: gone ? gone.item : null };
+}
+
 // Live ranking inside one pod. rows = [{ cur, proj }] (points banked so far, simulated final score); k = how many advance.
 // Competition ranking (teams level on points share a rank: 1, 2, 2, 4), live ties ordered by projected points.
 // margin = live points ahead of the first team out (when in a spot) or behind the last team in (when not).

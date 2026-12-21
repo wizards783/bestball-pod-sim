@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildPodsData, engineSettings, getPlayer, playerView } from './labData.js';
-import { bestBallPoints } from './standings.js';
+import { bestBallPoints, crackBar } from './standings.js';
 import { startSim } from '../sim/runner.js';
 import { analyze } from '../sim/needs.js';
 
@@ -31,9 +31,23 @@ function podState(pod, fmt, simSettings) {
     if (!v || !POS.has(v.pos) || pinned(id) || !(v.p > 0.02)) return null;
     return { id, name: v.name, pos: v.pos, team: v.team, proj: fmt === 'ud' ? v.meanUD : v.mean, p: v.p, has: pts(id) };
   }).filter(Boolean).sort((a, b) => b.proj - a.proj));
+  // every rostered skill player with his banked points: the lineup each team has right now
+  const rost = pod.teams.map((t) => t.players.map((id) => {
+    const p = getPlayer(id);
+    return p && POS.has(p.pos) ? { id, name: p.name, pos: p.pos, team: p.team, pts: pts(id) } : null;
+  }).filter(Boolean));
+  // what each player still to finish must score before he adds anything to his team's lineup (measured one at a time)
+  const bars = {}, info = {};
+  left.forEach((arr, j) => arr.forEach((l) => {
+    const others = rost[j].filter((r) => r.id !== l.id);
+    const c = crackBar(others, sf, l.pos);
+    if (!c) return;
+    (bars[j] = bars[j] || {})[l.id] = c.bar;
+    info[j + '|' + l.id] = { bar: c.bar, slot: c.slot, replaces: c.replaces && c.replaces.pts > 0.05 ? { name: c.replaces.name, pts: c.replaces.pts } : null };   // a 0.0 in the slot is the same as an empty slot
+  }));
   const bank = {};
   pod.teams.forEach((t) => t.players.forEach((id) => { if (pts(id) > 0) bank[id] = pts(id); }));
-  return { cur, left, bank };
+  return { cur, left, bank, rost, bars, info, sf };
 }
 
 // Runs the "what you need" analysis for every pod of yours that is still live (goal chance above cfg.min), one pod at a time.
@@ -89,9 +103,9 @@ export function useNeeds({ enabled, cfg, podsByFmt, port, simSettings }) {
     const job = startSim(data, engineSettings(t.fmt, simSettings, { n: N_RUNS, light: true, trace: true }), () => {});
     job.promise.then((res) => {
       if (!res.trace) throw new Error('no trace');
-      const mk = (goal) => analyze(res.trace, goal, { cur: st.cur, names, oppP: t.probs[goal], bank: st.bank });
+      const mk = (goal) => analyze(res.trace, goal, { cur: st.cur, names, oppP: t.probs[goal], bank: st.bank, bars: st.bars, nLeft: st.left[t.j].length });
       const adv = mk('adv');
-      const out = { sig: t.sig, at: Date.now(), adv, win: t.pod.k === 1 ? adv : mk('win'), cur: st.cur, left: st.left, names };
+      const out = { sig: t.sig, at: Date.now(), adv, win: t.pod.k === 1 ? adv : mk('win'), cur: st.cur, left: st.left, rost: st.rost, info: st.info, sf: st.sf, names };
       resRef.current = { ...resRef.current, [t.key]: out };
       setResults(resRef.current);
     }).catch(() => { resRef.current = { ...resRef.current, [t.key]: { sig: t.sig, at: Date.now(), error: true } }; setResults(resRef.current); })

@@ -1,6 +1,6 @@
 // Tests for the live board pieces: shared pod ranking, the odds-history store and the game-time axis.
 import assert from 'node:assert/strict';
-import { rankPod, bestBallPoints } from '../src/lab/standings.js';
+import { rankPod, bestBallPoints, bestBallLineup, crackBar } from '../src/lab/standings.js';
 import { emptyHistory, recordSnapshot, insertReading, seriesFor, sumSeries, saveHistory, loadHistory } from '../src/lab/history.js';
 import { buildCheckpoints, covered } from '../src/lab/checkpoints.js';
 import { buildAxis, etLabel } from '../src/lab/timeAxis.js';
@@ -130,5 +130,36 @@ import { buildAxis, etLabel } from '../src/lab/timeAxis.js';
   h = recordSnapshot(h, 'dk', ['a', 'b'], [0.7, 0.3], { t: T0 + 11 * H, rec: 'live2', fin: 5, ip: 1 });
   assert.equal(h.dk.snaps.length, 4);
   console.log('checkpoints ok');
+}
+// ---- bestBallLineup / crackBar: what a player still to finish has to score before he adds anything
+{
+  const P = (name, pos, pts) => ({ name, pos, pts });
+  const roster = [P('Qb', 'QB', 20), P('R1', 'RB', 15), P('R2', 'RB', 12), P('R3', 'RB', 6.8), P('W1', 'WR', 10), P('W2', 'WR', 9), P('W3', 'WR', 8), P('T1', 'TE', 5)];
+  const lu = bestBallLineup(roster, false);
+  assert.deepEqual(lu.map((l) => l.slot), ['QB', 'RB', 'RB', 'WR', 'WR', 'WR', 'TE', 'FLEX']);
+  assert.equal(lu.reduce((x, l) => x + l.pts, 0), bestBallPoints(roster, false), 'slots add up to the lineup score');
+  assert.equal(lu[7].item.name, 'R3', 'the flex is the best leftover');
+  // a new RB has to beat the 6.8 in the flex
+  let c = crackBar(roster, false, 'RB');
+  assert.ok(Math.abs(c.bar - 6.8) < 1e-3 && c.slot === 'FLEX' && c.replaces.name === 'R3', JSON.stringify(c));
+  // a new TE has to beat the starting TE (the old TE would only fall into a flex that holds 6.8)
+  c = crackBar(roster, false, 'TE');
+  assert.ok(Math.abs(c.bar - 5) < 1e-3 && c.slot === 'TE' && c.replaces.name === 'T1', JSON.stringify(c));
+  // a new WR has to beat the third WR, who then drops to the flex only if he beats 6.8 (he does: 8 > 6.8)
+  c = crackBar(roster, false, 'WR');
+  assert.ok(Math.abs(c.bar - 6.8) < 1e-3 && c.replaces.name === 'R3', 'WR bar is the flex: ' + JSON.stringify(c));
+  // an empty TE slot: any points count
+  const noTe = roster.filter((r) => r.pos !== 'TE');
+  c = crackBar(noTe, false, 'TE');
+  assert.ok(c.bar < 0.01 && c.replaces === null && c.slot === 'TE', JSON.stringify(c));
+  // superflex: a backup QB competes for the SUPERFLEX with the best leftover non-QB
+  const sfR = [P('Qb', 'QB', 20), P('R1', 'RB', 15), P('R2', 'RB', 12), P('R3', 'RB', 7), P('R4', 'RB', 4), P('W1', 'WR', 10), P('W2', 'WR', 9), P('T1', 'TE', 5)];
+  const sfLu = bestBallLineup(sfR, true);
+  assert.deepEqual(sfLu.map((l) => l.slot), ['QB', 'RB', 'RB', 'WR', 'WR', 'TE', 'FLEX', 'SUPERFLEX']);
+  assert.equal(sfLu.reduce((x, l) => x + l.pts, 0), bestBallPoints(sfR, true));
+  c = crackBar(sfR, true, 'QB');
+  assert.ok(Math.abs(c.bar - 4) < 1e-3 && c.slot === 'SUPERFLEX' && c.replaces.name === 'R4', 'backup QB bar: ' + JSON.stringify(c));
+  assert.equal(crackBar(roster, false, 'K'), null, 'a kicker can never crack the lineup');
+  console.log('lineup bars ok');
 }
 console.log('board checks passed');

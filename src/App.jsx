@@ -22,6 +22,7 @@ import Overview from './components/Overview.jsx';
 import Leverage from './components/Leverage.jsx';
 import Matrix from './components/Matrix.jsx';
 import Slate from './components/Slate.jsx';
+import Ownership from './components/Ownership.jsx';
 import Editor from './components/Editor.jsx';
 import About from './components/About.jsx';
 
@@ -43,7 +44,7 @@ function hash(str) { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h 
 
 const POD_TABS = new Set(['pod']);
 const TABS = [['portfolio', 'Portfolio'], ['board', 'Live board'], ['needs', 'What you need'], ['pleverage', 'Portfolio leverage'], ['search', 'Find by player'], ['pod', 'Pod overview'], ['inputs', 'Inputs'], ['about', 'Method']];
-const SUBS = [['overview', 'Overview & roster'], ['leverage', 'Leverage'], ['h2h', 'Head-to-head'], ['slate', 'Slate']];
+const SUBS = [['overview', 'Overview & roster'], ['leverage', 'Leverage'], ['h2h', 'Head-to-head'], ['slate', 'Slate'], ['ownership', 'Ownership']];
 
 // ---------------------------------------------------------------- URL routing (hash based, so it works from a file and on GitHub Pages)
 //   #/portfolio   #/pleverage   #/search   #/inputs   #/about   #/pod/<overview|leverage|h2h|slate>/<podKey>/<teamId>
@@ -558,6 +559,7 @@ export default function App() {
       {result && viewData && tab === 'pod' && sub === 'leverage' && <Leverage key={selKey} data={viewData} result={result} slots={slots} />}
       {result && viewData && tab === 'pod' && sub === 'h2h' && <Matrix data={viewData} result={result} slots={slots} />}
       {result && viewData && tab === 'pod' && sub === 'slate' && <Slate key={selKey} data={viewData} result={result} slots={slots} />}
+      {result && viewData && tab === 'pod' && sub === 'ownership' && <Ownership key={selKey} data={viewData} slots={slots} />}
       {tab === 'inputs' && <LiveCard cfg={liveCfg} setCfg={setLiveCfg} snap={liveGame} msg={liveGameMsg} onRefresh={() => pollNow.current && pollNow.current()} />}
       {tab === 'inputs' && <ProjImport imp={projImport} error={projError} busy={projBusy} onFile={onProjFile} onClear={clearProj} />}
       {tab === 'inputs' && <Editor players={inputPlayers} settings={settings} setSettings={setSettings} liveFinal={liveMaps} />}

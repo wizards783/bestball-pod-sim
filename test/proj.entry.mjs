@@ -8,9 +8,11 @@ import { buildModel, runSim } from '../src/sim/engine.js';
 
 const custom = process.argv.slice(2);
 const players = [...U.players].filter((p) => ['QB', 'RB', 'WR', 'TE'].includes(p.pos) && p.mean > 8).sort((a, b) => b.mean - a.mean);
-const quest = players.find((p) => p.p > 0 && p.p < 0.95);            // a questionable player
-const out = players.find((p) => p.p === 0);                          // a player ruled out
-assert.ok(quest && out, 'universe has a questionable and an out player to test with');
+// players Sleeper lists as out (a built-in projection is what they'd score if they played, but their availability is 0)
+const outs = [...U.players].filter((p) => ['QB', 'RB', 'WR', 'TE'].includes(p.pos) && p.p === 0 && p.mean > 3);
+const quest = outs[0];                                               // out by default, but the CSV gives him a projection
+const out = outs[1];                                                 // out, and the CSV lists him at 0.0
+assert.ok(quest && out, 'universe has two projected-but-out players to test with');
 const A = players.find((p) => p.pos === 'QB' && p.p === 1), B = players.find((p) => p.pos === 'WR' && p.p === 1 && p.team !== A.team);
 const C = players.find((p) => p.pos === 'RB' && p.p === 1 && p.id !== quest.id);
 const NONE = players.find((p) => p.pos === 'TE' && p.p === 1 && ![A, B, C, quest, out].some((x) => x.id === p.id));   // not in the CSV
@@ -57,13 +59,13 @@ const withDk = buildPodsData([P], 'dk', { pPlay: {}, projImport: imp }, {});
 const withUd = buildPodsData([P], 'ud', { pPlay: {}, projImport: imp }, {});
 const get = (d, id) => d.players.find((p) => p.id === id);
 assert.equal(get(withDk, B.id).mean, 22.4, 'DK pods use the DK column'); assert.equal(get(withUd, B.id).mean, 18.1, 'UD pods use the Half PPR column');
-assert.equal(get(withDk, quest.id).p, 1, 'questionable player with a projection -> 100%'); assert.ok(quest.p < 1);
+assert.equal(get(withDk, quest.id).p, 1, 'out-by-default player with a projection in the file -> 100%'); assert.equal(quest.p, 0);
 assert.match(get(withDk, quest.id).pNote, /uploaded projection/);
 assert.equal(get(withDk, out.id).p, 0, 'player listed at 0.0 -> out');
 assert.equal(get(withDk, NONE.id).p, 0, 'player not in the CSV is treated as out');
 assert.match(get(withDk, NONE.id).pNote, /not in your uploaded projections/);
 assert.equal(get(withUd, NONE.id).p, 0);
-assert.ok(get(base, NONE.id).p > 0, 'without the file he keeps his built-in odds');
+assert.equal(get(base, NONE.id).p, 1, 'without the file he keeps his built-in availability');
 assert.equal(get(base, B.id).mean, B.mean, 'no import = built-in values');
 // ceilings reshape the upside (and only for players that have one); the mean is untouched
 const noCeil = { dk: imp.dk, ud: imp.ud };

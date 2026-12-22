@@ -9,14 +9,14 @@ export default function Editor({ players, settings, setSettings, liveFinal = {} 
   const meanOv = settings[MK] || {}, actualOv = settings[AK] || {};
   const fin = liveFinal[fmt] || {};                           // auto-locked final scores for this format
   const nFmt = (f) => Object.keys(settings[f === 'dk' ? 'mean' : 'meanUD'] || {}).length + Object.keys(settings[f === 'dk' ? 'actual' : 'actualUD'] || {}).length;
-  const [scope, setScope] = useState('uncertain');
+  const [scope, setScope] = useState('mine');
   const gameByTeam = useMemo(() => { const m = {}; GAMES.forEach((g) => { m[g.away] = g; m[g.home] = g; }); return m; }, []);
   const owned = (p) => p.exposure.dk + p.exposure.ud;
   const edited = (p) => settings.pPlay[p.id] !== undefined || ['actual', 'actualUD', 'mean', 'meanUD'].some((k) => (settings[k] || {})[p.id] !== undefined);
   const list = players.filter((p) => {
     if (q && !p.name.toLowerCase().includes(q.toLowerCase()) && !p.team.toLowerCase().includes(q.toLowerCase())) return false;
     if (scope === 'mine') return owned(p) > 0;
-    if (scope === 'uncertain') return (owned(p) > 0 && p.pDefault > 0 && p.pDefault < 1) || edited(p);
+    if (scope === 'edited') return edited(p);
     return true;
   }).sort((a, b) => (owned(b) > 0) - (owned(a) > 0) || owned(b) - owned(a) || a.team.localeCompare(b.team) || a.name.localeCompare(b.name));
 
@@ -26,7 +26,6 @@ export default function Editor({ players, settings, setSettings, liveFinal = {} 
     return { ...s, [key]: cur };
   });
   const setParam = (k, v) => setSettings((s) => ({ ...s, params: { ...s.params, [k]: v } }));
-  const bulk = (fn) => setSettings((s) => { const pPlay = { ...s.pPlay }; players.forEach((p) => { if (owned(p) > 0 && p.pDefault > 0 && p.pDefault < 1) { const v = fn(p); if (v === p.pDefault) delete pPlay[p.id]; else pPlay[p.id] = v; } }); return { ...s, pPlay }; });
   const nOv = Object.keys(settings.pPlay).length + nFmt('dk') + nFmt('ud');
 
   return (
@@ -41,18 +40,16 @@ export default function Editor({ players, settings, setSettings, liveFinal = {} 
           <label title="Scales every player's outcome spread">Volatility <input type="range" min="0.6" max="1.4" step="0.05" value={settings.params.volScale} onChange={(e) => setParam('volScale', +e.target.value)} /> <b className="num">{settings.params.volScale.toFixed(2)}×</b></label>
         </div>
         <div className="controls">
-          <button className="btn" onClick={() => bulk(() => 1)}>All questionable players play</button>
-          <button className="btn" onClick={() => bulk(() => 0)}>All questionable players sit</button>
           <button className="btn" onClick={() => setSettings({ ...DEFAULT_SETTINGS, params: { ...DEFAULT_SETTINGS.params, n: settings.params.n, portN: settings.params.portN } })}>Reset everything{nOv ? ` (${nOv} edits)` : ''}</button>
         </div>
       </div>
       <div className="card">
         <h2>Player inputs</h2>
-        <div className="cap"><b>Plays %</b>: chance he's active. <b>Proj</b> and <b>Actual</b> are per format: pick DraftKings or Underdog with the switch below and type points in that format's scoring. <b>Proj</b>: mean points if he plays (default blends RotoWire + PropSims). A DraftKings Proj also moves his Underdog projection in proportion, unless you set an Underdog Proj for him. <b>Actual</b>: a final score the simulation treats as already played - the rest conditions on it (including correlated teammates/opponents in the same game). Final scores are locked automatically for both formats once a game ends (shown greyed as "NN.N final"). Type a score to override one, or 0 for a player who didn't play; it applies only to the format selected.</div>
+        <div className="cap"><b>Plays %</b>: chance he's active. There is no injury-odds model: a player is 100% if Sleeper projects him this week (and doesn't list him Out, IR or Doubtful) and 0% otherwise, so type a percentage only for a what-if (for example, to see what happens if he sits; his teammates then pick up part of his workload). <b>Proj</b> and <b>Actual</b> are per format: pick DraftKings or Underdog with the switch below and type points in that format's scoring. <b>Proj</b>: mean points if he plays (default is Sleeper's RotoWire projection). A DraftKings Proj also moves his Underdog projection in proportion, unless you set an Underdog Proj for him. <b>Actual</b>: a final score the simulation treats as already played - the rest conditions on it (including correlated teammates/opponents in the same game). Final scores are locked automatically for both formats once a game ends (shown greyed as "NN.N final"). Type a score to override one, or 0 for a player who didn't play; it applies only to the format selected.</div>
         <div className="controls">
           <input type="search" placeholder="Search player or team…" value={q} onChange={(e) => setQ(e.target.value)} />
           <div className="seg" role="group" aria-label="Format for Proj and Actual overrides" title="Which format's points you are editing in the Proj and Actual columns">{[['dk', 'DraftKings'], ['ud', 'Underdog']].map(([k, l]) => <button key={k} aria-pressed={fmt === k} onClick={() => setFmt(k)}>{l}{nFmt(k) ? ` (${nFmt(k)})` : ''}</button>)}</div>
-          <div className="seg" role="group">{[['uncertain', 'Uncertain & edited'], ['mine', 'On my teams'], ['all', 'All players']].map(([k, l]) => <button key={k} aria-pressed={scope === k} onClick={() => setScope(k)}>{l}</button>)}</div>
+          <div className="seg" role="group">{[['mine', 'On my teams'], ['edited', 'Edited'], ['all', 'All players']].map(([k, l]) => <button key={k} aria-pressed={scope === k} onClick={() => setScope(k)}>{l}</button>)}</div>
           <span className="tiny">{list.length} players</span>
         </div>
         <div className="tbl-wrap" style={{ maxHeight: 640, overflowY: 'auto' }}>

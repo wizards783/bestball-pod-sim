@@ -58,7 +58,7 @@ export default function Leverage({ data, result, slots }) {
 
       <div className="card">
         <h2>Availability swings</h2>
-        <div className="cap">Players whose inactive/active status moves {poss(team)} advance odds the most. Use after Friday's final injury report and Sunday inactives: set the player to 0% or 100% in the Inputs tab to see the new odds.</div>
+        <div className="cap">Players whose inactive/active status moves {poss(team)} advance odds the most. Every player is 100% or 0% to play by default, so this is empty unless you set a Plays % between 0 and 100 on the Inputs tab (for a what-if on a player who is questionable or whose status is about to change).</div>
         <table className="tbl">
           <thead><tr><th>Player</th><th>Owners</th><th className="num">Plays</th><th className="num">Advance if sits</th><th className="num">Advance if plays</th><th className="num">Swing</th></tr></thead>
           <tbody>
@@ -67,7 +67,7 @@ export default function Leverage({ data, result, slots }) {
                 <td className="num">{pct(1 - s.pOut, 0)}</td><td className="num">{pct(s.p2[0])}</td><td className="num">{pct(s.p2[0] + s.avail)}</td>
                 <td className={'num ' + (s.avail >= 0 ? 'pos' : 'neg')}><b>{pp(s.avail)}</b></td></tr>
             ))}
-            {avail.length === 0 && <tr><td colSpan="6" className="muted">No players with meaningful availability uncertainty.</td></tr>}
+            {avail.length === 0 && <tr><td colSpan="6" className="muted">No players with a Plays % between 0 and 100 (set one on the Inputs tab for a what-if).</td></tr>}
           </tbody>
         </table>
       </div>

@@ -174,7 +174,7 @@ export default function PortfolioLeverage({ ports, status, podsByFmt, formatsPre
 
       <div className="card">
         <h2>Availability swings</h2>
-        <div className="cap">Players on your teams whose inactive/active status moves your portfolio the most, in expected teams advancing. Use these after the final injury report and Sunday inactives.</div>
+        <div className="cap">Players on your teams whose inactive/active status moves your portfolio the most, in expected teams advancing. Every player is 100% or 0% to play by default, so this is empty unless you set a Plays % between 0 and 100 on the Inputs tab.</div>
         <table className="tbl">
           <thead><tr><th>Player</th><th className="num">On yours</th><th className="num">Plays</th><th className="num">Teams if sits</th><th className="num">Teams if plays</th><th className="num">Swing</th></tr></thead>
           <tbody>
@@ -187,7 +187,7 @@ export default function PortfolioLeverage({ ports, status, podsByFmt, formatsPre
                 <td className={'num ' + (r.avail >= 0 ? 'pos' : 'neg')}><b>{tm(r.avail)}</b></td>
               </tr>
             ))}
-            {avail.length === 0 && <tr><td colSpan="6" className="muted">No one on your teams has meaningful availability doubt.</td></tr>}
+            {avail.length === 0 && <tr><td colSpan="6" className="muted">No one on your teams has a Plays % between 0 and 100.</td></tr>}
           </tbody>
         </table>
       </div>

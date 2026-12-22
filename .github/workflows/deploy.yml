@@ -3,7 +3,7 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: [main]
-  # Re-scrape injury odds / projections / lines and redeploy. GitHub may delay scheduled runs by a few
+  # Re-fetch projections, player statuses and lines and redeploy. GitHub may delay scheduled runs by a few
   # minutes (or more at busy times), and it pauses schedules on repos with no activity for 60 days.
   schedule:
     - cron: '17 */3 * * *'

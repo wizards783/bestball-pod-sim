@@ -10,6 +10,7 @@
 // Every player who ends up with a projection above 0 is treated as 100% to play. Rows with a blank or 0
 // projection, and K / DST rows, are ignored. Your hand-typed edits on the Inputs tab still win.
 import { parseCsv, matchPlayer } from './importCsv.js';
+import { U } from './labData.js';
 
 const KEY = 'bestball-proj-import-v1';
 const TEAM_FIX = { LA: 'LAR', JAC: 'JAX', WSH: 'WAS' };
@@ -57,7 +58,7 @@ export function parseProjectionsCsv(text, fileName = '') {
   }
   const ids = new Set([...Object.keys(dk), ...Object.keys(ud)]);
   return {
-    fileName, at: Date.now(), dk, ud, dkCeil, fdCeil, fdProj,
+    fileName, at: Date.now(), week: U.meta.week, dk, ud, dkCeil, fdCeil, fdProj,
     columns: { dk: dkCol, ud: udCol, dkCeil: dkCeilCol, fdCeil: fdCeilCol },
     counts: { rows: skillRows, players: ids.size, dk: Object.keys(dk).length, ud: Object.keys(ud).length, dkCeil: Object.keys(dkCeil).length, fdCeil: Object.keys(fdCeil).length, noProj, other, unmatched: unmatched.length },
     unmatched: unmatched.slice(0, 60),
@@ -72,5 +73,7 @@ export function saveProjImport(s) {
   try { if (s) localStorage.setItem(KEY, JSON.stringify(s)); else localStorage.removeItem(KEY); return true; } catch { return false; }
 }
 
-// the maps the simulator needs, from a saved import (older saves have no ceilings)
-export const impView = (s) => (s ? { dk: s.dk || {}, ud: s.ud || {}, dkCeil: s.dkCeil || {}, fdCeil: s.fdCeil || {}, fdProj: s.fdProj || {} } : null);
+// A projections file is only good for the week it was loaded in (saves from before this check have no week and count as old).
+export const projStale = (s) => !!s && s.week !== U.meta.week;
+// the maps the simulator needs, from a saved import (older saves have no ceilings); an old week's file is not applied
+export const impView = (s) => (s && !projStale(s) ? { dk: s.dk || {}, ud: s.ud || {}, dkCeil: s.dkCeil || {}, fdCeil: s.fdCeil || {}, fdProj: s.fdProj || {} } : null);

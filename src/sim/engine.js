@@ -5,7 +5,7 @@
 //   2. Workload shifts: if an uncertain teammate sits, his teammates absorb part of his usage
 //      (data.boost); their baseline means were de-biased so the unconditional mean is unchanged.
 //   3. Scores: player score = median * exp(sigma(z) * z), a two-piece lognormal (right-skewed,
-//      heavier lower tail than a plain lognormal) calibrated to PropSims p10/p50/p85.
+//      heavier lower tail than a plain lognormal); the width is a generic by-position curve at the player's projection level.
 //      z comes from a Gaussian copula whose correlation matrix encodes QB<->pass-catcher stacks,
 //      same-game shootout correlation, and backfield / target competition.
 //   4. Best ball: each team's lineup is optimised after the fact - standard 1 QB / 2 RB / 3 WR / 1 TE / FLEX,

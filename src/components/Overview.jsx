@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { colorVar, num, pct, pp, ordinal, cutName } from '../util.js';
 import { DensityChart, Legend } from './charts.jsx';
 import { swings } from './lev.js';
-import { FORMATS } from '../lab/labData.js';
+import { FORMATS, U } from '../lab/labData.js';
 import TeamDetail from './TeamDetail.jsx';
 import Standings from './Standings.jsx';
 import PodOddsChart from './PodOddsChart.jsx';
@@ -57,7 +57,7 @@ export default function Overview({ data, result, baseline, slots, goTo, settings
       <div className={'grid' + (size > 6 ? '' : ' g2')}>
         <div className="card">
           <h2>Chance to {k === 1 ? 'win the pod' : `finish top ${k}`}</h2>
-          <div className="cap">{result.N.toLocaleString()} simulated Week 15 slates. Dashed line = {k}-in-{size} (what a coin-flip pod would give each team).</div>
+          <div className="cap">{result.N.toLocaleString()} simulated Week {U.meta.week} slates. Dashed line = {k}-in-{size} (what a coin-flip pod would give each team).</div>
           <div className="rows">
             {sorted.map((t) => {
               const b = base(t.name);

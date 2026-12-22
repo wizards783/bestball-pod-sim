@@ -25,7 +25,7 @@ import Slate from './components/Slate.jsx';
 import Editor from './components/Editor.jsx';
 import About from './components/About.jsx';
 
-const K = { store: 'bestball-portfolio-v2', res: 'bestball-portfolio-results-v2', settings: 'bestball-pod-sim-w15-v1', sel: 'bestball-selection-v2', liveCfg: 'bestball-livegame-v1' };
+const K = { store: 'bestball-portfolio-v2', res: 'bestball-portfolio-results-v2', settings: `bestball-pod-sim-w${U.meta.week}-v1`, sel: 'bestball-selection-v2', liveCfg: 'bestball-livegame-v1' };
 const DEFAULT_LIVE_CFG = { on: true, every: 2, strength: 1 };
 const load = (key, dflt) => { try { const v = JSON.parse(localStorage.getItem(key)); return v === null || v === undefined ? dflt : v; } catch (e) { return dflt; } };
 const save = (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)); return true; } catch (e) { return false; } };
@@ -33,6 +33,10 @@ const save = (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)); r
 function loadSettings() {
   const s = load(K.settings, null);
   if (s && s.params) return { ...DEFAULT_SETTINGS, ...s, params: { ...DEFAULT_SETTINGS.params, ...s.params } };
+  // first load in a new week: last week's per-player edits (Plays %, projections, scores) don't carry over,
+  // but the simulation size / correlation / volatility settings do
+  const old = load(`bestball-pod-sim-w${U.meta.week - 1}-v1`, null);
+  if (old && old.params) return { ...DEFAULT_SETTINGS, params: { ...DEFAULT_SETTINGS.params, ...old.params } };
   return DEFAULT_SETTINGS;
 }
 function hash(str) { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
@@ -67,7 +71,7 @@ function DataStamp({ dataMsg, onRefresh }) {
   const age = ageHours();
   const stale = age > STALE_HOURS;
   return (
-    <span title="Projections, injury odds and lines are re-scraped on a schedule; the page checks for newer data when it loads.">
+    <span title="Projections, player statuses and lines are re-fetched on a schedule; the page checks for newer data when it loads.">
       projections updated {when}{stale ? <> <span className="pill flag">{age < 48 ? `${Math.round(age)}h old` : `${Math.round(age / 24)}d old`}</span></> : null}
       {' · '}<button type="button" className="linkbtn" onClick={onRefresh}>check for update</button>
       {dataMsg ? <> · {dataMsg}</> : null}
@@ -112,6 +116,7 @@ export default function App() {
   const [error, setError] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState(null);
+  const [uploadNote, setUploadNote] = useState('');
   const [storageWarn, setStorageWarn] = useState(false);
   const [dataVer, setDataVer] = useState(0);        // bumps whenever newer projection data is swapped in
   const [dataMsg, setDataMsg] = useState('');
@@ -244,7 +249,7 @@ export default function App() {
 
   // ------------------------------------------------------------------ uploads
   const onFiles = async (files) => {
-    setUploading(true); setUploadError(null);
+    setUploading(true); setUploadError(null); setUploadNote('');
     try {
       let next = { files: [...store.files], pods: [...store.pods] };
       for (const f of files) {
@@ -253,9 +258,17 @@ export default function App() {
         const out = importCsvText(text, f.name, id);
         const keys = new Set(out.pods.map((p) => p.key));
         next.pods = next.pods.filter((p) => !keys.has(p.key)).concat(out.pods);
-        next.files.push({ id, name: f.name, format: out.format, at: Date.now(), username: out.username, candidates: out.candidates, inAll: out.inAll, rowCount: out.rowCount,
+        next.files.push({ id, name: f.name, format: out.format, at: Date.now(), week: U.meta.week, username: out.username, candidates: out.candidates, inAll: out.inAll, rowCount: out.rowCount,
           unmatched: out.report.unmatched, fuzzy: out.report.fuzzy, warnings: out.warnings });
         next.files = next.files.filter((x) => next.pods.some((p) => p.fileId === x.id));
+      }
+      // uploading this week's pods replaces last week's: drop files from earlier weeks (and their pods)
+      const old = next.files.filter((x) => x.week !== U.meta.week);
+      if (old.length) {
+        const gone = new Set(old.map((x) => x.id));
+        next.files = next.files.filter((x) => !gone.has(x.id));
+        next.pods = next.pods.filter((p) => !gone.has(p.fileId));
+        setUploadNote(`Replaced ${old.map((x) => x.name).join(', ')} (uploaded for an earlier week).`);
       }
       setStore(next);
       const first = next.pods.flatMap((p) => p.teams.filter((t) => t.mine).map((t) => ({ pod: p, team: t })))[0];
@@ -406,7 +419,7 @@ export default function App() {
     [selKey, JSON.stringify(settings.pPlay), store.pods, dataVer, projImport, liveSig]);
   const viewData = useMemo(() => (podData ? { ...podData, teams: podData.pods[0].teams } : null), [podData]);
   const slots = useMemo(() => (viewData ? teamSlots(viewData.teams) : {}), [viewData]);
-  const modified = !isDefault(settings) || !!projImport;   // an uploaded projections file counts as a change vs. the built-in data
+  const modified = !isDefault(settings) || !!impView(projImport);   // an uploaded projections file counts as a change vs. the built-in data
 
   useEffect(() => { setPodRun(null); setBaseRun(null); }, [selKey]);
   useEffect(() => {
@@ -479,7 +492,7 @@ export default function App() {
     <div className="app">
       <div className="topbar">
         <div>
-          <h1>Best Ball Pod Simulator · NFL Week 15, 2026</h1>
+          <h1>Best Ball Pod Simulator · NFL Week {U.meta.week}, {U.meta.season}</h1>
           <div className="sub">{nMine ? `${nMine} of your teams · ${store.pods.length} pods · ${formatsPresent.map((f) => FORMATS[f].name).join(' + ')}` : 'Upload your DraftKings / Underdog pod CSVs to begin'} · <DataStamp dataMsg={dataMsg} onRefresh={() => refreshData(true)} /></div>
           <LiveStamp live={live} msg={liveMsg} onCheck={() => runLive(true)} snap={liveGame} cfg={liveCfg} />
         </div>
@@ -513,7 +526,7 @@ export default function App() {
       )}
 
       {tab === 'portfolio' && (
-        <Portfolio store={{ files }} onFiles={onFiles} removeFile={removeFile} setUsername={setUsername} uploading={uploading} uploadError={uploadError}
+        <Portfolio store={{ files }} onFiles={onFiles} removeFile={removeFile} setUsername={setUsername} uploading={uploading} uploadError={uploadError} uploadNote={uploadNote}
           fmt={fmtView} setFmt={setFmt} formatsPresent={formatsPresent} port={port[fmtView]} status={portStatus[fmtView]} entries={podsByFmt[fmtView]} selectTeam={selectTeam} goTo={setTab} />
       )}
       {tab === 'board' && (

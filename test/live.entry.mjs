@@ -7,6 +7,7 @@ import { U, engineSettings } from '../src/lab/labData.js';
 
 const read = (f) => JSON.parse(fs.readFileSync(new URL('./fixtures/' + f, import.meta.url), 'utf8'));
 const board = read('espn_scoreboard.json');
+board.week = { number: U.meta.week };   // a recorded scoreboard (kickoff times and all): only its week number follows the app's data
 const stats = read('sleeper_stats_sample.json');
 const H = 3600000, M = 60000;
 
@@ -31,7 +32,7 @@ const H = 3600000, M = 60000;
 
 // 2. scoreboard parsing + grouping
 const sb = parseScoreboard(board);
-assert.equal(sb.week, 15); assert.equal(sb.games.length, 16);
+assert.equal(sb.week, U.meta.week); assert.equal(sb.games.length, 16);
 assert.ok(sb.games.every((x) => x.state === 'pre' && x.away && x.home && x.start));
 assert.ok(!sb.games.some((x) => ['WSH', 'JAC', 'LA'].includes(x.away) || ['WSH', 'JAC', 'LA'].includes(x.home)), 'team abbreviations normalised');
 const groups = groupGames(sb.games);
@@ -40,9 +41,9 @@ assert.equal(groups.length, 7); // Thu, Sat, Sat night, Sun 1pm (8 games), Sun l
 const sun1 = groups.find((g) => g.ids.length === 8); assert.ok(sun1, "the eight 1:00 ET games form one group"); assert.equal(groups.find((g) => g.ids.length === 3).ids.length, 3, "the three late games form one group");
 
 // 3. schedule
-const emptyAt = (now) => nextCheckAt(emptyState(2026, 15), now);
+const emptyAt = (now) => nextCheckAt(emptyState(U.meta.season, U.meta.week), now);
 assert.equal(emptyAt(5), 5, 'no schedule yet -> check immediately');
-const mkState = (over = {}) => { const s = emptyState(2026, 15); sb.games.forEach((x) => { s.games[x.id] = { ...x, ...(over[x.id] || {}) }; }); return s; };
+const mkState = (over = {}) => { const s = emptyState(U.meta.season, U.meta.week); sb.games.forEach((x) => { s.games[x.id] = { ...x, ...(over[x.id] || {}) }; }); return s; };
 const thu = groups[0], sat = groups[1];
 {
   const s = mkState();
@@ -111,7 +112,7 @@ mockNetwork.statsCalls = 0;
   assert.ok(nextCheckAt(r.state, now0 + 2 * H) > now0 + 2 * H, 'next check is in the future (other games still open)');
 
   // a different week on the scoreboard is ignored
-  globalThis.fetch = async () => ({ ok: true, json: async () => ({ ...board, week: { number: 16 } }) });
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ ...board, week: { number: U.meta.week + 1 } }) });
   r = await runLiveCheck(null, { now: now0 }); assert.equal(r.status, 'otherweek');
 }
 // 5. guard: a game ESPN calls final before Sleeper has posted its stats must NOT be pinned (a missing line would read as 0)

@@ -33,7 +33,7 @@ const ev = (id, away, home, state, period, clock, as, hs, name = 'STATUS_IN_PROG
   status: { clock, displayClock: '', period, type: { name, state, completed: state === 'post', shortDetail: 'x' } },
   competitions: [{ competitors: [{ homeAway: 'home', score: String(hs), team: { abbreviation: home } }, { homeAway: 'away', score: String(as), team: { abbreviation: away } }] }],
 });
-const board = (events) => ({ week: { number: 15 }, events });
+const board = (events) => ({ week: { number: U.meta.week }, events });
 let games = parseLiveGames(board([ev('1', 'SF', 'LAC', 'in', 1, 654, 0, 0)]));
 assert.equal(games.length, 1); assert.equal(games[0].state, 'in'); assert.equal(games[0].remSec, 3 * 900 + 654);
 assert.equal(parseLiveGames(board([ev('2', 'SEA', 'PHI', 'pre', 0, 0, 0, 0, 'STATUS_SCHEDULED')]))[0].state, 'pre');

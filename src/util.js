@@ -22,10 +22,11 @@ export const Poss = (t) => (t.isMe ? 'Your' : `${t.name}'s`);
 export const colorVar = (slot) => (slot === 'n' ? 'var(--text-tertiary)' : `var(--series-${slot})`);
 
 // Kick-off slot, used for "when are my points decided" analysis.
-export const SLOTS = ['Thu night', 'Sat', 'Sun 1:00', 'Sun 4:00', 'Sun night', 'Mon night'];
+export const SLOTS = ['Thu night', 'Fri', 'Sat', 'Sun 1:00', 'Sun 4:00', 'Sun night', 'Mon night'];
 export function slotOfGame(g) {
   if (!g) return null;
   if (g.day === 'Thu') return 'Thu night';
+  if (g.day === 'Fri') return 'Fri';
   if (g.day === 'Sat') return 'Sat';
   if (g.day === 'Mon') return 'Mon night';
   if (g.day === 'Sun') {

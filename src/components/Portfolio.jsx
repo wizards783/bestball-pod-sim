@@ -1,11 +1,11 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { FORMATS } from '../lab/labData.js';
+import { FORMATS, U } from '../lab/labData.js';
 import { num, pct } from '../util.js';
 import { AdvHistChart } from './charts.jsx';
 
 const fmtDate = (t) => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
-function UploadPanel({ store, onFiles, removeFile, setUsername, busy, error }) {
+function UploadPanel({ store, onFiles, removeFile, setUsername, busy, error, note }) {
   const inp = useRef(null);
   const [over, setOver] = useState(false);
   const empty = store.files.length === 0;
@@ -15,7 +15,8 @@ function UploadPanel({ store, onFiles, removeFile, setUsername, busy, error }) {
       <h2>{empty ? 'Upload your pods' : 'Uploaded files'}</h2>
       <div className="cap">
         Upload the CSV export for your DraftKings and/or Underdog best-ball pods. The format and which username is yours are detected automatically
-        (yours is the one that appears in every pod). Advance counts and pod sizes come from the file. Uploads are remembered in this browser; uploading the same pod again replaces it.
+        (yours is the one that appears in every pod). Advance counts and pod sizes come from the file. Uploads are remembered in this browser; uploading the same pod again replaces it,
+        and uploading a new week's pods replaces last week's files.
       </div>
       <label className={'drop' + (over ? ' over' : '')} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
         onDrop={(e) => { e.preventDefault(); setOver(false); take(e.dataTransfer.files); }}>
@@ -24,13 +25,19 @@ function UploadPanel({ store, onFiles, removeFile, setUsername, busy, error }) {
         <div className="tiny" style={{ marginTop: 4 }}>DraftKings: Contest ID, Entry Key, Username, Player, … + advance_per_pod · Underdog: pod_id, team_id, username, player_name, …</div>
       </label>
       {error && <div className="note" style={{ marginTop: 10 }}>{error}</div>}
+      {note && <div className="tiny" style={{ marginTop: 10 }}>{note}</div>}
+      {!empty && store.files.some((f) => f.week !== U.meta.week) && (
+        <div className="note" style={{ marginTop: 10 }}>
+          The simulator is on <b>Week {U.meta.week}</b>, but {store.files.filter((f) => f.week !== U.meta.week).map((f) => f.name).join(', ')} {store.files.filter((f) => f.week !== U.meta.week).length === 1 ? 'was' : 'were'} uploaded for an earlier week, so the odds below mix this week's projections with last week's pods. Upload this week's CSV(s) to replace {store.files.filter((f) => f.week !== U.meta.week).length === 1 ? 'it' : 'them'}.
+        </div>
+      )}
       {!empty && (
         <div style={{ display: 'grid', gap: 8, marginTop: 12 }}>
           {store.files.map((f) => (
             <div key={f.id} className="filecard">
               <span className="pill fmt">{FORMATS[f.format].short}</span>
               <div>
-                <div><b>{f.name}</b> <span className="meta">· {FORMATS[f.format].name} · uploaded {fmtDate(f.at)}</span></div>
+                <div><b>{f.name}</b> <span className="meta">· {FORMATS[f.format].name} · uploaded {fmtDate(f.at)}</span>{f.week !== U.meta.week && <> <span className="pill flag">earlier week</span></>}</div>
                 <div className="meta">
                   {f.podCount} pods · {f.teamCount} teams · {f.rowCount.toLocaleString()} rows · you are{' '}
                   {f.candidates.length > 1
@@ -64,7 +71,7 @@ function Delta({ v, digits = 2 }) {
   return <span style={{ color: v >= 0 ? 'var(--pos-ink)' : 'var(--neg-ink)' }}>{v >= 0 ? '+' : '−'}{Math.abs(v).toFixed(digits)}</span>;
 }
 
-export default function Portfolio({ store, onFiles, removeFile, setUsername, uploading, uploadError, fmt, setFmt, formatsPresent, port, status, entries, selectTeam, goTo }) {
+export default function Portfolio({ store, onFiles, removeFile, setUsername, uploading, uploadError, uploadNote, fmt, setFmt, formatsPresent, port, status, entries, selectTeam, goTo }) {
   const res = port && port.result;
   const pf = res && res.portfolio;
   const [sort, setSort] = useState({ key: 'edge', dir: -1 });
@@ -121,7 +128,7 @@ export default function Portfolio({ store, onFiles, removeFile, setUsername, upl
 
   return (
     <div className="grid">
-      <UploadPanel store={store} onFiles={onFiles} removeFile={removeFile} setUsername={setUsername} busy={uploading} error={uploadError} />
+      <UploadPanel store={store} onFiles={onFiles} removeFile={removeFile} setUsername={setUsername} busy={uploading} error={uploadError} note={uploadNote} />
 
       {formatsPresent.length > 0 && (
         <div className="controls" style={{ margin: 0 }}>

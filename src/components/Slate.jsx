@@ -74,7 +74,7 @@ export default function Slate({ data, result, slots }) {
       </div>
       <div className="card">
         <h2>Slate map</h2>
-        <div className="cap">Expected lineup points each team has riding on every game (live players in parentheses). "Stake" = how much this game can move {poss(target)} advance odds (sum of the swings of every player in it). Lines are bet365 via Fox Sports; times ET.</div>
+        <div className="cap">Expected lineup points each team has riding on every game (live players in parentheses). "Stake" = how much this game can move {poss(target)} advance odds (sum of the swings of every player in it). Lines are DraftKings (via ESPN); times ET.</div>
         <div className="tbl-wrap"><table className="tbl">
           <thead><tr><th></th><th>Kickoff</th><th>Game</th><th className="num">Line</th><th className="num">Total</th><th style={{ minWidth: 110 }}>{target.isMe ? 'Your' : target.name.slice(0, 14)} stake</th>{result.teams.map((t) => <th key={t.name} className="num" style={{ whiteSpace: 'normal', fontSize: 11, minWidth: 74 }}><span className="dot" style={{ background: colorVar(slots[t.name]), marginRight: 4 }} />{t.name}</th>)}</tr></thead>
           <tbody>{data.games.map((g) => {
@@ -87,7 +87,7 @@ export default function Slate({ data, result, slots }) {
                 <tr className={'gamerow' + (isOpen ? ' open' : '')} tabIndex={0} role="button" aria-expanded={isOpen} onClick={() => toggle(g.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(g.id); } }}>
                   <td className="chev">{isOpen ? '▾' : '▸'}</td>
                   <td className="tiny" style={{ whiteSpace: 'nowrap' }}>{g.day} {g.time.replace(' ET', '')}</td><td style={{ whiteSpace: 'nowrap' }}><b>{g.away}</b> @ <b>{g.home}</b></td>
-                  <td className="num">{g.fav} {g.spread}</td><td className="num">{g.total}</td>
+                  <td className="num">{g.fav ? `${g.fav} ${g.spread}` : '–'}</td><td className="num">{g.total ?? '–'}</td>
                   <td><div className="track" style={{ height: 10 }}><div className="fill" style={{ width: `${(stake(g.id) / maxStake) * 100}%`, background: colorVar(slots[target.name]) }} /></div></td>
                   {result.teams.map((t) => { const c = cell[t.name + '|' + g.id]; return c && c.n > 0 ?
                     <td key={t.name} className="heat" title={c.names.join(', ')} style={{ background: `color-mix(in srgb, var(--seq-400) ${(c.pts / maxPts) * 100}%, transparent)`, color: c.pts / maxPts > 0.55 ? '#fff' : 'inherit' }}>{num(c.pts)} <span style={{ opacity: .75 }}>({c.n})</span></td> :
@@ -95,7 +95,7 @@ export default function Slate({ data, result, slots }) {
                 </tr>
                 {isOpen && (
                   <tr className="gamedetail"><td colSpan={cols}><div style={{ position: 'sticky', left: 0, width: 'min(1100px, calc(100vw - 110px))' }}>
-                    <div className="gdhead"><b>{g.away} @ {g.home}</b> · {g.day} {g.time} · {g.fav} {g.spread}, total {g.total} · {Poss(target)} stake: <b>{(stake(g.id) * 100).toFixed(0)} pp</b> combined swing of advance odds across every player in the game</div>
+                    <div className="gdhead"><b>{g.away} @ {g.home}</b> · {g.day} {g.time} · {g.fav ? `${g.fav} ${g.spread}, total ${g.total}` : 'no line yet'} · {Poss(target)} stake: <b>{(stake(g.id) * 100).toFixed(0)} pp</b> combined swing of advance odds across every player in the game</div>
                     <div className="two-col">
                       <RootList title="Root FOR (his big game raises your odds)" items={forL} maxAbs={maxAbs} sign={1} teamName={target.name} slots={slots} />
                       <RootList title="Root AGAINST (his big game lowers your odds)" items={againstL} maxAbs={maxAbs} sign={-1} teamName={target.name} slots={slots} />

@@ -13,6 +13,9 @@ import PlayerSearch from './components/PlayerSearch.jsx';
 import LiveBoard from './components/LiveBoard.jsx';
 import Needs from './components/Needs.jsx';
 import { useNeeds } from './lab/useNeeds.js';
+import NearMiss from './components/NearMiss.jsx';
+import { useNearMiss } from './lab/useNearMiss.js';
+import { DEFAULT_MISS } from './lab/nearMiss.js';
 import { loadHistory, saveHistory, recordSnapshot, insertReading, emptyHistory } from './lab/history.js';
 import { buildCheckpoints, covered } from './lab/checkpoints.js';
 import { buildAxis } from './lab/timeAxis.js';
@@ -43,11 +46,11 @@ function loadSettings() {
 function hash(str) { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
 
 const POD_TABS = new Set(['pod']);
-const TABS = [['portfolio', 'Portfolio'], ['board', 'Live board'], ['needs', 'What you need'], ['pleverage', 'Portfolio leverage'], ['search', 'Find by player'], ['pod', 'Pod overview'], ['inputs', 'Inputs'], ['about', 'Method']];
+const TABS = [['portfolio', 'Portfolio'], ['board', 'Live board'], ['needs', 'What you need'], ['pleverage', 'Portfolio leverage'], ['search', 'Find by player'], ['nearmiss', 'Near misses'], ['pod', 'Pod overview'], ['inputs', 'Inputs'], ['about', 'Method']];
 const SUBS = [['overview', 'Overview & roster'], ['leverage', 'Leverage'], ['h2h', 'Head-to-head'], ['slate', 'Slate'], ['ownership', 'Ownership']];
 
 // ---------------------------------------------------------------- URL routing (hash based, so it works from a file and on GitHub Pages)
-//   #/portfolio   #/pleverage   #/search   #/inputs   #/about   #/pod/<overview|leverage|h2h|slate>/<podKey>/<teamId>
+//   #/portfolio   #/pleverage   #/search   #/nearmiss   #/inputs   #/about   #/pod/<overview|leverage|h2h|slate>/<podKey>/<teamId>
 const BASE_TITLE = typeof document !== 'undefined' ? document.title : '';
 const TAB_KEYS = new Set(TABS.map(([k]) => k));
 const SUB_KEYS = new Set(SUBS.map(([k]) => k));
@@ -136,6 +139,7 @@ export default function App() {
   const [cpTick, setCpTick] = useState(0);
   const [needsCfg, setNeedsCfg] = useState({ goal: 'adv', min: 0.25, fmt: 'all', preview: false });   // What you need
   const [search, setSearch] = useState({ picked: [], mode: 'all', scope: 'mine', fmtF: 'all', sort: { key: 'adv', dir: -1 } });   // Find by player
+  const [missUi, setMissUi] = useState({ maxMiss: String(DEFAULT_MISS), fmt: 'dk', sort: { key: 'proj', dir: -1 } });   // Near misses
   const pollNow = useRef(null);
   const liveFail = useRef(0);
   const portJobs = useRef({});
@@ -379,6 +383,7 @@ export default function App() {
   const needsUnlocked = gsum.total > 0 && gsum.total - gsum.final <= 2;
   const needsActive = needsUnlocked || needsCfg.preview;
   const needs = useNeeds({ enabled: tab === 'needs' && needsActive, cfg: needsCfg, podsByFmt, port, simSettings });
+  const nearMiss = useNearMiss({ enabled: tab === 'nearmiss', store, simSettings, simKey: settingsKey + '#' + dataVer });
   // the game-time axis: windows built from the kickoff times in the saved schedule
   const gameStarts = useMemo(() => Object.values((live && live.games) || {}).map((g) => g.start).filter(Boolean), [live]);
   const axis = useMemo(() => buildAxis(gameStarts), [gameStarts.join(',')]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -548,6 +553,7 @@ export default function App() {
           ? <PlayerSearch pods={store.pods} advMap={advMap} status={portStatus} live={!!(liveCfg.on && liveGame && liveGame.inPlay > 0)} selectTeam={selectTeam} goTo={setTab} state={search} setState={setSearch} />
           : <div className="card">Upload a DraftKings or Underdog pods CSV on the <a href="#" onClick={(e) => { e.preventDefault(); setTab('portfolio'); }}>Portfolio</a> tab first.</div>
       )}
+      {tab === 'nearmiss' && <NearMiss nm={nearMiss} simSettings={simSettings} podsByFmt={podsByFmt} port={port} ui={missUi} setUi={setMissUi} />}
       {POD_TABS.has(tab) && needsData && <div className="card">Upload a DraftKings or Underdog pods CSV on the <a href="#" onClick={(e) => { e.preventDefault(); setTab('portfolio'); }}>Portfolio</a> tab first.</div>}
       {POD_TABS.has(tab) && !needsData && !result && !error && <div className="card">Simulating this pod…</div>}
       {result && viewData && tab === 'pod' && (

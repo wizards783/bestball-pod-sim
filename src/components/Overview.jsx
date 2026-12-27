@@ -13,7 +13,7 @@ function Delta({ cur, base, unit = 'pp' }) {
   return <small style={{ color: d > 0 ? 'var(--pos-ink)' : 'var(--neg-ink)' }}>{d > 0 ? '▲' : '▼'}{Math.abs(d * 100).toFixed(1)}</small>;
 }
 
-export default function Overview({ data, result, baseline, slots, goTo, settings, setSettings, pins, liveMap, inPlay, hist, axis }) {
+export default function Overview({ data, result, baseline, slots, goTo, settings, setSettings, pins, liveMap, inPlay, games, hist, axis }) {
   const [active, setActive] = useState(null);
   const teams = result.teams;
   const meIdx = teams.findIndex((t) => t.isMe);
@@ -51,7 +51,7 @@ export default function Overview({ data, result, baseline, slots, goTo, settings
         <div className="kpi"><div className="l">Dead roster spots</div><div className="v">{dead.length}<span style={{ fontSize: 14, fontWeight: 400 }}> of {nPlayers}</span></div><div className="d">out / IR / not on a team</div></div>
       </div>
 
-      <Standings data={data} result={result} pins={pins} liveMap={liveMap} inPlay={inPlay} />
+      <Standings data={data} result={result} pins={pins} liveMap={liveMap} inPlay={inPlay} settings={settings} games={games} />
       <PodOddsChart data={data} result={result} slots={slots} hist={hist} axis={axis} />
 
       <div className={'grid' + (size > 6 ? '' : ' g2')}>

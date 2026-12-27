@@ -1,3 +1,5 @@
+import { MIN_REMAINING } from '../sim/liveMath.js';
+
 // Best-ball lineup score from a set of players' points (used for the live standings: what each team has banked so far).
 // Same lineup rules as the simulator: 1 QB, 2 RB, 3 WR, 1 TE, FLEX (RB/WR/TE); superflex pods: 2 WR and a SUPERFLEX (anyone incl. QB).
 export function bestBallPoints(items, sf = false) {
@@ -45,6 +47,27 @@ export function crackBar(items, sf, pos) {
   const slot = after.find((l) => l.item === probe);
   const gone = before.find((l) => l.item && !after.some((a) => a.item === l.item));
   return { bar, slot: slot ? slot.slot : null, replaces: gone ? gone.item : null };
+}
+
+// Roster players projected for more than 0 points who aren't done: { playing: game in progress, yet: game not started }. No one is in both.
+// ids = roster; byId = Map id -> { p, mean, team }; pins = locked final scores; liveMap = in-game entries (r = share of the game left, ~0 once it
+// ends), null when in-game tracking is off; games = schedule [{ away, home, start, state }]; pPlay / mean = your own edits, which win over the defaults.
+export function playersLeft(ids, { byId, pins, liveMap, games = [], pPlay, mean, now = Date.now() }) {
+  const out = { playing: [], yet: [] };
+  const gameOf = new Map();
+  games.forEach((g) => { gameOf.set(g.away, g); gameOf.set(g.home, g); });
+  for (const id of ids) {
+    const p = byId.get(id), a = pins ? pins[id] : undefined;
+    if (!p || !p.team || (a !== undefined && a !== null && a !== '' && !Number.isNaN(Number(a)))) continue;
+    const chance = pPlay && pPlay[id] !== undefined ? pPlay[id] : p.p, pts = mean && mean[id] !== undefined ? mean[id] : p.mean;
+    if (!(chance > 0 && pts > 0)) continue;
+    const l = liveMap && liveMap[id], g = gameOf.get(p.team);
+    if (l) { if (l.r > MIN_REMAINING * 4) out.playing.push(id); continue; }
+    if (g && g.state === 'post') continue;                       // over, stats not posted yet
+    if (!liveMap && g && g.start <= now) continue;               // tracking off: kicked off, so no longer yet to play
+    out.yet.push(id);
+  }
+  return out;
 }
 
 // Live ranking inside one pod. rows = [{ cur, proj }] (points banked so far, simulated final score); k = how many advance.

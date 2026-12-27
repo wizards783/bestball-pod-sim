@@ -1,6 +1,6 @@
 // Tests for the live board pieces: shared pod ranking, the odds-history store and the game-time axis.
 import assert from 'node:assert/strict';
-import { rankPod, bestBallPoints, bestBallLineup, crackBar } from '../src/lab/standings.js';
+import { playersLeft, rankPod, bestBallPoints, bestBallLineup, crackBar } from '../src/lab/standings.js';
 import { emptyHistory, recordSnapshot, insertReading, seriesFor, sumSeries, saveHistory, loadHistory } from '../src/lab/history.js';
 import { buildCheckpoints, covered } from '../src/lab/checkpoints.js';
 import { buildAxis, etLabel } from '../src/lab/timeAxis.js';
@@ -20,6 +20,21 @@ import { buildAxis, etLabel } from '../src/lab/timeAxis.js';
   assert.equal(r[3].margin, -15);
   assert.equal(rankPod([{ cur: 3, proj: 1 }], 2)[0].margin, null);   // nobody out: nothing to be ahead of
   console.log('rankPod ok');
+}
+
+// ---- playersLeft: in progress vs not started, projected for more than 0 only
+{
+  const all = ['live', 'pre', 'done', 'pinned', 'out', 'zero', 'edited', 'preOut', 'preZero', 'over'];
+  const byId = new Map(all.map((id) => [id, { team: id, p: /out/i.test(id) ? 0 : 1, mean: /zero/i.test(id) ? 0 : 9 }]));
+  const on = { r: 0.5 }, now = 1000;
+  const games = [{ away: 'live', home: 'x', start: 500, state: 'pre' }, { away: 'pre', home: 'y', start: 2000, state: 'pre' }, { away: 'over', home: 'z', start: 1, state: 'post' }];
+  const ctx = { byId, games, now, pins: { pinned: 0 }, liveMap: { live: on, done: { r: 0.0005 }, pinned: on, out: on, zero: on, edited: on }, pPlay: { edited: 0 }, mean: {} };
+  const ids = [...all, 'unknown'];
+  assert.deepEqual(playersLeft(ids, ctx), { playing: ['live'], yet: ['pre'] });
+  assert.deepEqual(playersLeft(ids, { ...ctx, pPlay: { out: 0.5, preOut: 1 }, mean: { zero: 4, live: 0, preZero: 2, pre: 0 } }), { playing: ['out', 'zero', 'edited'], yet: ['preOut', 'preZero'] }, 'your edits win over the defaults');
+  assert.deepEqual(playersLeft(['live', 'pre', 'over'], { ...ctx, liveMap: {} }), { playing: [], yet: ['live', 'pre'] }, 'past kickoff time but not under way yet: still to play');
+  assert.deepEqual(playersLeft(['live', 'pre', 'over'], { ...ctx, liveMap: null }), { playing: [], yet: ['pre'] }, 'tracking off: kickoff time decides');
+  console.log('playersLeft ok');
 }
 
 // ---- history: encode, dedupe, thin, new teams mid-week, round trip

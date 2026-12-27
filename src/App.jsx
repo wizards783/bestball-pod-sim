@@ -238,6 +238,7 @@ export default function App() {
   }, [liveCfg.on, liveCfg.every, liveCfg.strength, dataVer]);
   const liveEntries = liveCfg.on && liveGame ? liveGame.entries : null;
   const liveSig = useMemo(() => (liveEntries ? hash(JSON.stringify(liveEntries)) : ''), [liveEntries]);
+  const liveGames = useMemo(() => (live && live.week === U.meta.week ? Object.values(live.games || {}) : []), [live, dataVer]);
   const liveMaps = useMemo(() => actualMaps(live), [live, dataVer]);
   // what the simulator sees: auto-locked final scores, with your own typed-in scores taking priority (DraftKings)
   const simSettings = useMemo(() => ({ ...settings, actual: { ...liveMaps.dk, ...settings.actual }, actualUD: { ...liveMaps.ud, ...settings.actualUD }, projImport: impView(projImport), liveEntries }), [settings, liveMaps, projImport, liveEntries]);
@@ -561,7 +562,7 @@ export default function App() {
           {SUBS.map(([k, l]) => <button key={k} role="tab" aria-pressed={sub === k} onClick={() => setSub(k)}>{l}</button>)}
         </div>
       )}
-      {result && viewData && tab === 'pod' && sub === 'overview' && <Overview key={selKey} data={viewData} result={result} baseline={baseline} slots={slots} goTo={setTab} settings={settings} setSettings={setSettings} pins={selEntry.format === 'dk' ? simSettings.actual : simSettings.actualUD} liveMap={liveEntries ? liveEntries[selEntry.format] : null} inPlay={!!(liveCfg.on && liveGame && liveGame.inPlay > 0)} hist={hist} axis={axis} />}
+      {result && viewData && tab === 'pod' && sub === 'overview' && <Overview key={selKey} data={viewData} result={result} baseline={baseline} slots={slots} goTo={setTab} settings={settings} setSettings={setSettings} pins={selEntry.format === 'dk' ? simSettings.actual : simSettings.actualUD} games={liveGames} liveMap={liveEntries ? liveEntries[selEntry.format] : null} inPlay={!!(liveCfg.on && liveGame && liveGame.inPlay > 0)} hist={hist} axis={axis} />}
       {result && viewData && tab === 'pod' && sub === 'leverage' && <Leverage key={selKey} data={viewData} result={result} slots={slots} />}
       {result && viewData && tab === 'pod' && sub === 'h2h' && <Matrix data={viewData} result={result} slots={slots} />}
       {result && viewData && tab === 'pod' && sub === 'slate' && <Slate key={selKey} data={viewData} result={result} slots={slots} />}

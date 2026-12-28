@@ -46,7 +46,8 @@ function loadSettings() {
 function hash(str) { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
 
 const POD_TABS = new Set(['pod']);
-const TABS = [['portfolio', 'Portfolio'], ['board', 'Live board'], ['needs', 'What you need'], ['pleverage', 'Portfolio leverage'], ['search', 'Find by player'], ['nearmiss', 'Near misses'], ['pod', 'Pod overview'], ['inputs', 'Inputs'], ['about', 'Method']];
+const HIDDEN_TABS = new Set(['needs']);   // built but not shown; remove a key here to bring its tab back
+const TABS = [['portfolio', 'Portfolio'], ['board', 'Live board'], ['needs', 'What you need'], ['pleverage', 'Portfolio leverage'], ['search', 'Find by player'], ['nearmiss', 'Near misses'], ['pod', 'Pod overview'], ['inputs', 'Inputs'], ['about', 'Method']].filter(([k]) => !HIDDEN_TABS.has(k));
 const SUBS = [['overview', 'Overview & roster'], ['leverage', 'Leverage'], ['h2h', 'Head-to-head'], ['slate', 'Slate'], ['ownership', 'Ownership']];
 
 // ---------------------------------------------------------------- URL routing (hash based, so it works from a file and on GitHub Pages)

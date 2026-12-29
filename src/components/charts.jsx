@@ -13,8 +13,14 @@ export function useWidth() {
   return [ref, w];
 }
 
+// Who rosters a player: a dot per team in a pod, or "37 / 300 · 12%" in a bigger field, where dots can't be told apart.
+export const DOT_FIELD = 12;
 export function Owners({ names, slots }) {
-  if (names.length > 12) return <span className="tiny" title={names.join(', ')}>{names.length} teams</span>;
+  const n = Object.keys(slots).length;
+  if (n > DOT_FIELD) {
+    const share = (names.length / n) * 100;
+    return <span className="tiny num" style={{ whiteSpace: 'nowrap', fontWeight: 400 }} title={`On ${names.length} of ${n} teams`}>{names.length} / {n} · {share > 0 && share < 1 ? '<1' : Math.round(share)}%</span>;
+  }
   return (
     <span className="owners" aria-label={'Owned by ' + names.join(', ')}>
       {names.map((n) => (

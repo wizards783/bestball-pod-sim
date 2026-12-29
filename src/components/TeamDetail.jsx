@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { FORMATS } from '../lab/labData.js';
 import { colorVar, money, num, pct, slotOfGame, SLOTS, poss, Poss } from '../util.js';
-import { PayoutCurve, Owners } from './charts.jsx';
+import { DOT_FIELD, PayoutCurve, Owners } from './charts.jsx';
 
 const POS = ['QB', 'RB', 'WR', 'TE'];
 
@@ -18,6 +18,7 @@ export default function TeamDetail({ data, result, slots, settings, setSettings,
   const gameOf = (p) => data.games.find((g) => g.away === p.team || g.home === p.team);
   const effP = (id) => (settings.pPlay[id] !== undefined ? settings.pPlay[id] : byId.get(id).p);
   const you = r.isMe;
+  const bigField = result.teams.length > DOT_FIELD;   // count every team that has him, this one included
 
   const members = r.members.map((m) => ({ ...m, p: byId.get(m.id), g: gameOf(byId.get(m.id)) }));
   const posRows = POS.map((pos) => {
@@ -82,7 +83,7 @@ export default function TeamDetail({ data, result, slots, settings, setSettings,
         <div className="cap">Proj = mean {fmt.name} points if he plays.{anyFinal ? <> A <b style={{ color: 'var(--final-ink)' }}>green</b> number is his actual score: his game is final (or you typed a score), so it replaces the projection.</> : null}{anyLive ? <> <b>So far</b> and <b>Live proj</b> show games in progress: points banked, plus the rest of his projection scaled for time left and game script.</> : null} <b>Plays %</b> is editable (shared with the Inputs tab; applies to every team). <b>In lineup</b> = share of simulations he lands in the best-ball lineup; <b>Avg pts</b> = what he adds on average, including weeks he sits. Lineup slots are chosen automatically: {lineup === 'sf' ? 'QB, 2 RB, 2 WR, TE, FLEX, SUPERFLEX' : 'QB, 2 RB, 3 WR, TE, FLEX'}.</div>
         <div className="tbl-wrap">
           <table className="tbl">
-            <thead><tr><th>Pos</th><th>Player</th><th>Game</th><th className="num">{anyFinal ? 'Proj / actual' : 'Proj'}</th>{anyLive && <th className="num" title="Fantasy points he has scored so far in a game in progress">So far</th>}{anyLive && <th className="num" title="Points so far + the rest of his projection, scaled for time left and game script (0 for a player who is out)">Live proj</th>}<th className="num">Plays %</th><th className="num">In lineup</th><th className="num">Avg pts counted</th><th>Also on</th><th>Note</th></tr></thead>
+            <thead><tr><th>Pos</th><th>Player</th><th>Game</th><th className="num">{anyFinal ? 'Proj / actual' : 'Proj'}</th>{anyLive && <th className="num" title="Fantasy points he has scored so far in a game in progress">So far</th>}{anyLive && <th className="num" title="Points so far + the rest of his projection, scaled for time left and game script (0 for a player who is out)">Live proj</th>}<th className="num">Plays %</th><th className="num">In lineup</th><th className="num">Avg pts counted</th><th>{bigField ? 'Rostered by' : 'Also on'}</th><th>Note</th></tr></thead>
             <tbody>{sorted.map((m) => {
               const pv = effP(m.id);
               const act = actualOf(m.id);
@@ -98,7 +99,7 @@ export default function TeamDetail({ data, result, slots, settings, setSettings,
                   <td className="num"><input type="number" min="0" max="100" step="5" value={Math.round(pv * 100)} onChange={(e) => setPlay(m.id, e.target.value === '' ? null : Math.max(0, Math.min(100, +e.target.value)) / 100)} style={settings.pPlay[m.id] !== undefined ? { borderColor: 'var(--accent)' } : null} /></td>
                   <td className="num">{pct(m.startPct, 0)}</td>
                   <td className="num"><b>{num(m.avgContrib)}</b></td>
-                  <td>{others.length ? <Owners names={others} slots={slots} /> : <span className="tiny">unique</span>}</td>
+                  <td>{others.length ? <Owners names={bigField ? m.p.ownedBy : others} slots={slots} /> : <span className="tiny">unique</span>}</td>
                   <td className="tiny" style={{ maxWidth: 280 }}>{pv === 0 ? <span className="pill flag">OUT</span> : pv < 0.95 ? <span className="pill flag">{Math.round(pv * 100)}%</span> : null} {m.p.pNote || ''}</td>
                 </tr>
               );

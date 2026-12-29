@@ -1,13 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { FORMATS } from '../lab/labData.js';
-import { colorVar, num, pct, slotOfGame, SLOTS, advVerb, cutName, poss, Poss } from '../util.js';
-import { AdvanceCurve, Owners } from './charts.jsx';
+import { colorVar, money, num, pct, slotOfGame, SLOTS, poss, Poss } from '../util.js';
+import { PayoutCurve, Owners } from './charts.jsx';
 
 const POS = ['QB', 'RB', 'WR', 'TE'];
 
-// Everything about one team in the pod (defaults to yours): score profile, where its points come from,
+// Everything about one team in the contest (defaults to yours): score profile, where its points come from,
 // the full roster with projections / play chance / how often each player starts, stacks, and the
-// score-needed-to-advance curve. Pick any other team in the pod from the selector.
+// payout-by-score curve. Pick any other team in the contest from the selector.
 export default function TeamDetail({ data, result, slots, settings, setSettings, pins }) {
   const meIdx = result.teams.findIndex((t) => t.isMe);
   const [ti, setTi] = useState(meIdx);
@@ -17,7 +17,6 @@ export default function TeamDetail({ data, result, slots, settings, setSettings,
   const byId = useMemo(() => new Map(data.players.map((p) => [p.id, p])), [data]);
   const gameOf = (p) => data.games.find((g) => g.away === p.team || g.home === p.team);
   const effP = (id) => (settings.pPlay[id] !== undefined ? settings.pPlay[id] : byId.get(id).p);
-  const k = r.k;
   const you = r.isMe;
 
   const members = r.members.map((m) => ({ ...m, p: byId.get(m.id), g: gameOf(byId.get(m.id)) }));
@@ -63,7 +62,7 @@ export default function TeamDetail({ data, result, slots, settings, setSettings,
         <div className="controls" style={{ marginBottom: 6 }}>
           <h2 style={{ margin: 0 }}>Team detail</h2>
           <label>Team: <select value={result.teams.indexOf(r)} onChange={(e) => setTi(+e.target.value)}>{result.teams.map((t, i) => <option key={t.name} value={i}>{t.name}{t.isMe ? ' (you)' : ''}</option>)}</select></label>
-          <span className="muted">{pct(r.pAdv)} to {advVerb(k)} · {pct(r.pWin)} to win</span>
+          <span className="muted">EV {money(r.ev)} · median {money(r.medPay)} · {pct(r.pWin)} to win</span>
         </div>
         <div className="kpis" style={{ marginBottom: 8 }}>
           <div className="kpi"><div className="l">Projected average</div><div className="v">{num(r.mean)}</div><div className="d">best-ball {fmt.name} points</div></div>
@@ -74,7 +73,7 @@ export default function TeamDetail({ data, result, slots, settings, setSettings,
         </div>
         <div className="chips">
           {fmt.thresholds.map((t, i) => <span className="chip" key={t}>Score <b>{t}+</b>: <b>{pct(r.pAbove[i], 0)}</b></span>)}
-          <span className="chip">Needs ≈ <b>{num(result.bar.q[2], 0)}</b> to {advVerb(k)} (median {cutName(k).toLowerCase()} score)</span>
+          <span className="chip">Winning takes ≈ <b>{num(result.bar.q[2], 0)}</b> (median winning score)</span>
         </div>
       </div>
 
@@ -132,9 +131,9 @@ export default function TeamDetail({ data, result, slots, settings, setSettings,
 
       <div className="grid g2">
         <div className="card">
-          <h2>Score needed to advance</h2>
-          <div className="cap">{Poss(r)} chance to {advVerb(k)} given {you ? 'your' : 'its'} own final score. The curve is steep around the {cutName(k).toLowerCase()} bar ({num(result.bar.q[2], 0)}).</div>
-          <AdvanceCurve team={r} result={result} color={color} />
+          <h2>Payout by score</h2>
+          <div className="cap">What {you ? 'you win' : `${r.name} wins`} on average, and at the median, for each final score of {you ? 'yours' : 'its own'}. The typical winning score is {num(result.bar.q[2], 0)}.</div>
+          {r.payByScore ? <PayoutCurve team={r} result={result} color={color} /> : <div className="muted">In a field this big, the curve is only worked out for your own teams.</div>}
         </div>
         <div className="card">
           <h2>Construction &amp; stacks</h2>

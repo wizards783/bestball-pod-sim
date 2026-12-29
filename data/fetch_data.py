@@ -21,7 +21,7 @@ from pathlib import Path
 RAW = Path(__file__).parent / "raw"
 RAW.mkdir(exist_ok=True)
 UA = {"User-Agent": "Mozilla/5.0"}
-SEASON, WEEK = 2026, 16   # the one place to change the week
+SEASON, WEEK = 2026, 17   # the one place to change the week
 
 ESPN_URL = f"https://site.web.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard?week={WEEK}&seasontype=2&dates={SEASON}"
 SLEEPER_PROJ_URL = (f"https://api.sleeper.com/projections/nfl/{SEASON}/{WEEK}?season_type=regular"

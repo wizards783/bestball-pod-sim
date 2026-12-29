@@ -4,6 +4,7 @@
 //  - maps players onto the projection universe (Sleeper id when present, else by name/team/position),
 //    anything unmatched becomes an inactive "custom" player
 import { getPlayer, customId, norm, resolveName, U } from './labData.js';
+import { parsePayouts } from './payouts.js';
 
 // ---------------------------------------------------------------- CSV
 export function parseCsv(text) {
@@ -113,7 +114,12 @@ export function importRows(headers, rows, format, fileId) {
   const C = ud
     ? { pod: 'pod_id', contest: 'contest', team: 'team_id', user: 'username', player: 'player_name', pos: 'position', nfl: 'nfl_team', sid: 'sleeper_id', k: 'advancing_per_pod', size: 'pod_size', lineup: 'lineup_type', ev: 'expected_advance_rate', fee: 'entry_fee', prize: 'prize_pool' }
     : { pod: 'Contest ID', contest: 'Contest Name', team: 'Entry Key', user: 'Username', player: 'Player', pos: 'Position', nfl: 'NFL Team', sid: null, k: findCol(headers, /advanc/i), size: findCol(headers, /pod.?size|teams.?per/i), lineup: null, ev: null, fee: null, prize: null };
-  if (!ud && !C.k) warnings.push('No advance-per-pod column found - assuming 2 advance per pod. Add an "advance_per_pod" column to set this per contest.');
+  // what every finishing place pays (week 17 finals): "1=5000;2=2500;3-5=1000", on at least one row of the contest
+  C.pay = findCol(headers, /^payouts?$/i);
+  // final_payouts: what the week 17 final pays. It counts once the pod is the final; the Underdog file also shows it in earlier rounds
+  // (advancing_per_pod is filled in there), where those prizes are for a later, bigger field and can't be applied to this pod.
+  C.final = findCol(headers, /^final_?payouts?$/i);
+  if (!ud && !C.k && !C.pay && !C.final) warnings.push('No advance-per-pod column found - assuming 2 advance per pod. Add an "advance_per_pod" column to set this per contest.');
 
   for (const r of rows) {
     const podId = r[C.pod];
@@ -123,9 +129,16 @@ export function importRows(headers, rows, format, fileId) {
       const kRaw = C.k ? Number(r[C.k]) : NaN;
       pod = { key: `${format}:${podId}`, format, id: podId, fileId, contest: r[C.contest], contestShort: shortContest(r[C.contest]), k: Number.isFinite(kRaw) && kRaw > 0 ? kRaw : 2, kAssumed: !(Number.isFinite(kRaw) && kRaw > 0),
         sizeCol: C.size && r[C.size] ? Number(r[C.size]) : null, lineup: ud && String(r[C.lineup]).toLowerCase() === 'superflex' ? 'sf' : 'std',
-        fee: C.fee && r[C.fee] !== '' ? Number(r[C.fee]) : null, prize: C.prize && r[C.prize] !== '' ? Number(r[C.prize]) : null, teams: new Map() };
+        fee: C.fee && r[C.fee] !== '' ? Number(r[C.fee]) : null, prize: C.prize && r[C.prize] !== '' ? Number(r[C.prize]) : null, payouts: null, teams: new Map() };
       podMap.set(podId, pod);
       podUsers.set(podId, new Map());
+    }
+    const fin = C.final ? r[C.final] : '', payText = (pod.kAssumed && fin) || (C.pay ? r[C.pay] : '');
+    if (fin && !pod.kAssumed) pod.finalLater = true;
+    if (!pod.payouts && payText) {
+      const { pays, error } = parsePayouts(payText);
+      if (pays) { pod.payouts = payText; if (pod.kAssumed) { pod.k = 1; pod.kAssumed = false; } }
+      else if (error && !pod.payError) { pod.payError = true; warnings.push(`${pod.contestShort}: ${error}`); }
     }
     const tid = r[C.team];
     let t = pod.teams.get(tid);
@@ -138,14 +151,22 @@ export function importRows(headers, rows, format, fileId) {
     if (!t.players.includes(id)) t.players.push(id);
   }
 
-  const who = inferUser(podUsers);
+  // The extension's files say outright who you are (my_username on every row; is_my_team = 1 on your teams). That matters when a file
+  // holds one contest, where every username is "in every contest". Older files have neither, so it is worked out from the pods.
+  const nameCol = findCol(headers, /^my_username$/i), mineCol = findCol(headers, /^is_my_team$/i);
+  const said = nameCol ? String((rows.find((r) => String(r[nameCol]).trim()) || {})[nameCol] || '').trim().toLowerCase() : '';
+  const named = said && rows.find((r) => String(r[C.user]).trim().toLowerCase() === said);
+  if (said && !named) warnings.push('The file names your username, but none of its teams belong to it.');
+  const mineRow = named || (mineCol && rows.find((r) => String(r[mineCol]) === '1')), me = mineRow && mineRow[C.user];
+  const who = me ? { username: me, candidates: [me], inAll: [...podUsers.values()].every((m) => m.has(me)) } : inferUser(podUsers);
   const counters = new Map();
   const pods = [...podMap.values()].map((p) => {
     const n = (counters.get(p.contest) || 0) + 1; counters.set(p.contest, n);
     const teams = [...p.teams.values()];
-    if (p.sizeCol && p.sizeCol !== teams.length) warnings.push(`${p.contestShort} pod ${n}: file says ${p.sizeCol} teams but ${teams.length} have rosters - using ${teams.length}.`);
-    const { teams: _t, sizeCol, ...rest } = p;
-    return { ...rest, podNo: n, size: teams.length, teams };
+    if (p.sizeCol && p.sizeCol !== teams.length) warnings.push(`${p.contestShort} pod ${n}: file says ${p.sizeCol} teams but ${teams.length} have rosters - using ${teams.length}.${p.payouts && teams.length < p.sizeCol ? ' With part of the field missing, finishes and payouts will look better than they really are.' : ''}`);
+    if ((C.pay || C.final) && !p.payouts && !p.payError) warnings.push(p.finalLater ? `${p.contestShort}: this is an earlier round, where teams advance. Its prizes are for the final, so EV and median need the week 17 file.` : `${p.contestShort} pod ${n}: no payouts in the file.`);
+    const { teams: _t, sizeCol, payError, finalLater, ...rest } = p;
+    return { ...rest, fieldSize: sizeCol || teams.length, podNo: n, size: teams.length, teams };
   });
   const report = R.report();
   return { format, ...who, pods, report, warnings };

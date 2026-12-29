@@ -11,6 +11,8 @@
 //   4. Best ball: each team's lineup is optimised after the fact - standard 1 QB / 2 RB / 3 WR / 1 TE / FLEX,
 //      or the Underdog superflex variant 1 QB / 2 RB / 2 WR / 1 TE / FLEX / SUPERFLEX.
 //   5. Teams are grouped in pods; the top k of each pod advance (k and pod size vary by contest).
+//      A pod with payouts (dollars per finishing place, week 17 finals) is scored in dollars instead: every simulated
+//      finish is worth what that place pays, and tied teams split the places they cover.
 //      Many pods can be simulated in one run so results across pods share the same simulated NFL week.
 //
 // Players who already played can be pinned to their actual DK score; the remaining players are
@@ -19,6 +21,11 @@
 // games, but it matters for same-game pairs mid-game).
 
 import { sigmaRem, posteriorActive } from './liveMath.js';
+import { payoutStats } from '../lab/payouts.js';
+
+// Per-team detail (leverage, head-to-head, payout by score) is kept for every team in pods up to this size, and only for your own
+// teams in bigger fields, where it would cost far too much time and memory.
+export const DETAIL_SIZE = 24;
 
 export const DEFAULT_PARAMS = {
   n: 60000,
@@ -295,7 +302,12 @@ export function buildModel(data, settings = {}) {
       teams.push({ name: t.name, mine: !!t.mine, isMe: !!t.isMe, group: t.group === undefined ? -1 : t.group, pod: pi, podPos: ti, members, grp, sf: t.lineup === 'sf' });
       teamIdx.push(teams.length - 1);
     });
-    pods.push({ id: pd.id, k: pd.k, teamIdx });
+    // what each finishing place is worth: dollars, or (no payout list) 1 for an advancing place
+    const money = Array.isArray(pd.payouts);
+    const value = Float64Array.from(teamIdx, (_, r) => (money ? pd.payouts[r] || 0 : r < pd.k ? 1 : 0));
+    const cumValue = new Float64Array(teamIdx.length + 1);
+    value.forEach((v, r) => { cumValue[r + 1] = cumValue[r] + v; });
+    pods.push({ id: pd.id, k: pd.k, teamIdx, money, value, cumValue });
   });
 
   return { data, params, sp, idx, n, sLo, sHi, med, baseMean, liveOff, liveCount, all, allIdx, pUp, boosts, spAll, pinned, free, nu, mu, Lc, csr, shrink, teams, pods, obsCount: obs.length };
@@ -322,7 +334,11 @@ export function* runGen(model) {
   const rankCnt = teams.map((t) => new Float64Array(pods[t.pod].teamIdx.length));
   const advCnt = new Float64Array(nT);
   const adv = new Uint8Array(nT);
-  const h2h = light ? null : teams.map((t) => new Float64Array(pods[t.pod].teamIdx.length));
+  const pay = new Float64Array(nT);   // this week's payout (or 1/0 for advanced) per team
+  const detail = teams.map((t) => !light && (pods[t.pod].teamIdx.length <= DETAIL_SIZE || t.mine || t.isMe));
+  const detIdx = []; detail.forEach((d, t) => { if (d) detIdx.push(t); });
+  const payS = detail.map((d) => (d ? new Float32Array(N) : null));
+  const h2h = light ? null : teams.map((t, i) => (detail[i] ? new Float64Array(pods[t.pod].teamIdx.length) : null));
   const cutS = light ? null : pods.map(() => new Float32Array(N));
   // trace (params.trace): keep, for every simulated week, each team's total, the advance cut of its pod, and the scores of the
   // flagged team's players, so conditional questions ("if he scores 17+, how often do I advance?") can be answered afterwards
@@ -348,6 +364,8 @@ export function* runGen(model) {
   mineList.forEach((i) => { if (teams[i].group >= 0) groupMine[teams[i].group].push(i); });
   const advHist = new Float64Array(mineList.length + 1);
   const groupHist = groupMine.map((l) => new Float64Array(l.length + 1));
+  const pfPay = new Float32Array(N), groupPay = groupMine.map(() => new Float32Array(N));   // my total payout each week, overall and by contest
+  let pfWin = 0; const groupWin = new Float64Array(nGroups);   // weeks in which at least one of my teams finished 1st
 
   // full-detail accumulators
   const startCnt = light ? null : teams.map((t) => new Float64Array(t.members.length));
@@ -355,11 +373,11 @@ export function* runGen(model) {
   const sumScore = new Float64Array(n);
   const playCnt = new Float64Array(n);
   const binCnt = light ? null : new Float64Array(n * 4);
-  const binTop2 = light ? null : teams.map(() => new Float64Array(n * 4));
-  const binScore = light ? null : teams.map(() => new Float64Array(n * 4));
+  const binTop2 = detail.map((d) => (d ? new Float64Array(n * 4) : null));   // payout (or advances) by player outcome
+  const binScore = detail.map((d) => (d ? new Float64Array(n * 4) : null));
   const ZC = 0.4307; // tercile cutoff
   // portfolio leverage (both modes, cheap): for each player and outcome bin, how often it happened and the total number of
-  // my teams that advanced in those weeks -> expected advancers given the player sat / busted / middled / boomed
+  // my teams that advanced (or the dollars they won) in those weeks -> expected value given the player sat / busted / middled / boomed
   const pbCnt = new Float64Array(n * 4), pbAdv = new Float64Array(n * 4);
 
   const z = new Float64Array(n);
@@ -373,6 +391,8 @@ export function* runGen(model) {
   const slotOf = light ? null : teams.map((t) => { const a = new Int32Array(n).fill(-1); t.members.forEach((i, k) => { a[i] = k; }); return a; });
   const maxPod = Math.max(1, ...pods.map((p) => p.teamIdx.length));
   const order = new Int32Array(maxPod);
+  const won = new Uint8Array(nT);
+  const sortBuf = pods.map((p) => (p.teamIdx.length > DETAIL_SIZE ? new Float64Array(p.teamIdx.length) : null));
   const chunk = Math.max(250, Math.floor(N / 40));
 
   function topK(list, k, out) {
@@ -457,25 +477,55 @@ export function* runGen(model) {
     // rank inside each pod
     for (let p = 0; p < pods.length; p++) {
       const ts = pods[p].teamIdx, m = ts.length, k = Math.min(pods[p].k, m);
+      const { money, value, cumValue } = pods[p];
+      if (sortBuf[p]) {
+        // big field: sort the totals once, then look each team's place up
+        const so = sortBuf[p];
+        for (let a = 0; a < m; a++) so[a] = tot[ts[a]];
+        so.sort();
+        const cutV = so[m - k];
+        if (!light) cutS[p][s] = cutV;
+        if (tracing) trCut[p][s] = cutV;
+        for (let a = 0; a < m; a++) {
+          const t = ts[a], v = tot[t];
+          let lo = 0, hi = m; while (lo < hi) { const c = (lo + hi) >> 1; if (so[c] < v) lo = c + 1; else hi = c; }
+          let up1 = lo + 1; while (up1 < m && so[up1] === v) up1++;
+          const r0 = m - up1, g = up1 - lo;   // places r0 .. r0+g-1 are shared by g teams level on points
+          for (let r = r0; r < r0 + g; r++) rankCnt[t][r] += 1 / g;
+          adv[t] = r0 < k ? 1 : 0; advCnt[t] += adv[t]; won[t] = r0 === 0 ? 1 : 0;
+          pay[t] = money ? (g === 1 ? value[r0] : (cumValue[r0 + g] - cumValue[r0]) / g) : adv[t];
+        }
+      } else {
       for (let a = 0; a < m; a++) order[a] = a;
       for (let a = 1; a < m; a++) { const v = order[a]; let b = a - 1; while (b >= 0 && tot[ts[order[b]]] < tot[ts[v]]) { order[b + 1] = order[b]; b--; } order[b + 1] = v; }
       if (!light) cutS[p][s] = tot[ts[order[k - 1]]];
       if (tracing) trCut[p][s] = tot[ts[order[k - 1]]];
       for (let r = 0; r < m; r++) {
         const t = ts[order[r]];
-        rankCnt[t][r]++;
         if (r < k) { adv[t] = 1; advCnt[t]++; } else adv[t] = 0;
       }
+      for (let r = 0; r < m;) {
+        let e = r + 1; const v = tot[ts[order[r]]];
+        while (e < m && tot[ts[order[e]]] === v) e++;
+        const g = e - r, each = money ? (cumValue[e] - cumValue[r]) / g : 0;
+        for (let a = r; a < e; a++) {
+          const t = ts[order[a]];
+          for (let q = r; q < e; q++) rankCnt[t][q] += 1 / g;   // level on points: each place is shared
+          pay[t] = money ? each : adv[t]; won[t] = r === 0 ? 1 : 0;
+        }
+        r = e;
+      }
+      }
       if (!light) {
-        for (let a = 0; a < m; a++) { const ta = ts[a]; for (let b = 0; b < m; b++) if (a !== b && tot[ta] > tot[ts[b]]) h2h[ta][b]++; }
+        for (let a = 0; a < m; a++) { const ta = ts[a]; if (!detail[ta]) continue; for (let b = 0; b < m; b++) if (a !== b && tot[ta] > tot[ts[b]]) h2h[ta][b]++; }
       }
     }
-    // my portfolio: how many advance this week
-    let c = 0;
-    for (let a = 0; a < mineList.length; a++) c += adv[mineList[a]];
-    advHist[c]++;
-    if (mineList.length) for (let i = 0; i < n; i++) { const k = i * 4 + bin[i]; pbCnt[k]++; pbAdv[k] += c; }
-    for (let g = 0; g < nGroups; g++) { let cg = 0; const l = groupMine[g]; for (let a = 0; a < l.length; a++) cg += adv[l[a]]; groupHist[g][cg]++; }
+    // my portfolio: how many advance this week, and what my teams are worth together
+    let c = 0, val = 0, w1 = 0;
+    for (let a = 0; a < mineList.length; a++) { const t = mineList[a]; c += adv[t]; val += pay[t]; w1 |= won[t]; }
+    advHist[c]++; pfPay[s] = val; pfWin += w1;
+    if (mineList.length) for (let i = 0; i < n; i++) { const k = i * 4 + bin[i]; pbCnt[k]++; pbAdv[k] += val; }
+    for (let g = 0; g < nGroups; g++) { let cg = 0, vg = 0, wg = 0; const l = groupMine[g]; for (let a = 0; a < l.length; a++) { cg += adv[l[a]]; vg += pay[l[a]]; wg |= won[l[a]]; } groupHist[g][cg]++; groupPay[g][s] = vg; groupWin[g] += wg; }
     // player stats + leverage (full mode only)
     if (!light) {
       for (let i = 0; i < n; i++) {
@@ -483,14 +533,14 @@ export function* runGen(model) {
         if (sc[i] > 0) playCnt[i]++;
         const k = i * 4 + bin[i];
         binCnt[k]++;
-        for (let t = 0; t < nT; t++) binScore[t][k] += tot[t];
+        for (let a = 0; a < detIdx.length; a++) binScore[detIdx[a]][k] += tot[detIdx[a]];
       }
-      for (let t = 0; t < nT; t++) if (adv[t]) { const A = binTop2[t]; for (let i = 0; i < n; i++) A[i * 4 + bin[i]]++; }
+      for (let a = 0; a < detIdx.length; a++) { const t = detIdx[a], v = pay[t]; payS[t][s] = v; if (v) { const A = binTop2[t]; for (let i = 0; i < n; i++) A[i * 4 + bin[i]] += v; } }
     }
     if ((s + 1) % chunk === 0) yield (s + 1) / N;
   }
 
-  return summarize(model, { N, light, sum, sum2, totals, cutS, rankCnt, advCnt, h2h, startCnt, sumContrib, sumScore, playCnt, binCnt, binTop2, binScore, advHist, groupHist, mineList, groupMine, pbCnt, pbAdv, trace: tracing ? { N, team: trI, tot: trTot, cut: trCut, scores: trSc, members: trMem.map((i) => ({ id: sp[i].id, name: sp[i].name, pos: sp[i].pos, team: sp[i].team })), podOf: teams.map((t) => t.pod), names: teams.map((t) => t.name), others: trOth.map((o) => ({ id: sp[o.i].id, name: sp[o.i].name, pos: sp[o.i].pos, team: sp[o.i].team, owners: o.owners, scores: o.scores })) } : null });
+  return summarize(model, { N, light, sum, sum2, totals, cutS, rankCnt, advCnt, h2h, startCnt, sumContrib, sumScore, playCnt, binCnt, binTop2, binScore, advHist, groupHist, mineList, groupMine, pbCnt, pbAdv, payS, pfPay, groupPay, pfWin, groupWin, trace: tracing ? { N, team: trI, tot: trTot, cut: trCut, scores: trSc, members: trMem.map((i) => ({ id: sp[i].id, name: sp[i].name, pos: sp[i].pos, team: sp[i].team })), podOf: teams.map((t) => t.pod), names: teams.map((t) => t.name), others: trOth.map((o) => ({ id: sp[o.i].id, name: sp[o.i].name, pos: sp[o.i].pos, team: sp[o.i].team, owners: o.owners, scores: o.scores })) } : null });
 }
 
 export function runSim(model, onProgress) {
@@ -517,15 +567,20 @@ export function poissonBinomial(ps) {
 }
 
 function summarize(model, acc) {
-  const { N, light, sum, sum2, totals, cutS, rankCnt, advCnt, h2h, startCnt, sumContrib, sumScore, playCnt, binCnt, binTop2, binScore, advHist, groupHist, mineList, groupMine, pbCnt, pbAdv, trace } = acc;
+  const { N, light, sum, sum2, totals, cutS, rankCnt, advCnt, h2h, startCnt, sumContrib, sumScore, playCnt, binCnt, binTop2, binScore, advHist, groupHist, mineList, groupMine, pbCnt, pbAdv, payS, pfPay, groupPay, pfWin, groupWin, trace } = acc;
   const { teams, pods, sp, n } = model;
   const nT = teams.length;
 
   // portfolio-level numbers (my teams)
   const pAdvT = (t) => advCnt[t] / N;
   const baseT = (t) => Math.min(1, pods[teams[t].pod].k / pods[teams[t].pod].teamIdx.length);
+  const anyMoney = pods.some((p) => p.money);
+  // what a team is worth on average: dollars (each place's payout x how often it finishes there), or its chance to advance
+  const evT = (t) => { const pd = pods[teams[t].pod]; if (!pd.money) return pAdvT(t); let s = 0; const rc = rankCnt[t]; for (let r = 0; r < rc.length; r++) s += rc[r] * pd.value[r]; return s / N; };
+  const evBaseT = (t) => { const pd = pods[teams[t].pod]; return pd.cumValue[pd.teamIdx.length] / pd.teamIdx.length; };   // an equal share of the prizes
   const portfolio = {
-    nTeams: mineList.length,
+    nTeams: mineList.length, money: anyMoney,
+    ev: mineList.reduce((s, t) => s + evT(t), 0), evBase: mineList.reduce((s, t) => s + evBaseT(t), 0), pay: anyMoney ? payoutStats(pfPay) : null, pWinAny: pfWin / N,
     exp: mineList.reduce((s, t) => s + pAdvT(t), 0),
     baseline: mineList.reduce((s, t) => s + baseT(t), 0),
     hist: Array.from(advHist, (v) => v / N),
@@ -537,6 +592,7 @@ function summarize(model, acc) {
     }),
     groups: groupMine.map((l, g) => ({
       group: g, nTeams: l.length,
+      ev: l.reduce((s, t) => s + evT(t), 0), evBase: l.reduce((s, t) => s + evBaseT(t), 0), pay: anyMoney ? payoutStats(groupPay[g]) : null, pWinAny: groupWin[g] / N,
       exp: l.reduce((s, t) => s + pAdvT(t), 0), baseline: l.reduce((s, t) => s + baseT(t), 0),
       hist: Array.from(groupHist[g], (v) => v / N),
       indep: poissonBinomial(l.map(pAdvT)),
@@ -546,11 +602,18 @@ function summarize(model, acc) {
   const mk = (t) => {
     const tm = teams[t];
     const mean = sum[t] / N, sd = Math.sqrt(Math.max(0, sum2[t] / N - mean * mean));
-    const pd = pods[tm.pod];
+    const pd = pods[tm.pod], m = pd.teamIdx.length, rc = rankCnt[t];
+    // payouts never rise with the finishing place, so the q-th best payout sits at the q-th best finish
+    const payQ = (q) => { let c = 0; for (let r = 0; r < m; r++) { c += rc[r] / N; if (c >= q - 1e-12) return pd.value[r]; } return pd.value[m - 1]; };
+    const avgPay = evBaseT(t);
+    const dist = [];
+    if (pd.money && (!light || tm.mine)) for (let r = 0; r < m; r++) { const last = dist[dist.length - 1], v = pd.value[r]; if (last && last.pay === v) { last.to = r + 1; last.p += rc[r] / N; } else dist.push({ from: r + 1, to: r + 1, pay: v, p: rc[r] / N }); }
+    let pBeat = 0; for (let r = 0; r < m; r++) if (pd.value[r] > avgPay) pBeat += rc[r] / N;
     return {
+      money: pd.money, ev: evT(t), evBase: avgPay, medPay: payQ(0.5), hiPay: payQ(0.1), loPay: payQ(0.9), pBeat, payDist: dist.length ? dist : null,
       name: tm.name, isMe: tm.isMe, mine: tm.mine, pod: tm.pod, group: tm.group, podSize: pd.teamIdx.length, k: pd.k,
       pAdv: pAdvT(t), pWin: rankCnt[t][0] / N, baseline: baseT(t),
-      rankDist: Array.from(rankCnt[t], (v) => v / N),
+      rankDist: m <= DETAIL_SIZE || (!light && (tm.mine || tm.isMe)) ? Array.from(rc, (v) => v / N) : null,   // left out for the rest of a big field
       expRank: Array.from(rankCnt[t]).reduce((s, v, r) => s + v * (r + 1), 0) / N,
       mean, sd,
     };
@@ -572,11 +635,13 @@ function summarize(model, acc) {
     const cut = cutS[tm.pod];
     const hist = new Float64Array(nb);
     const adv = new Float64Array(nb);
+    const ps = payS[ti], evB = new Float64Array(nb), byBin = ps ? Array.from({ length: nb }, () => []) : null;
     for (let s = 0; s < N; s++) {
       const v = arr[s];
       let b = Math.floor((v - lo) / step);
       if (b < 0) b = 0; if (b >= nb) b = nb - 1;
       hist[b]++;
+      if (ps) { evB[b] += ps[s]; byBin[b].push(ps[s]); }
       if (v >= cut[s]) adv[b]++; // advances iff at least as good as the k-th best total in the pod
     }
     const st = sortedTotals[ti];
@@ -589,11 +654,15 @@ function summarize(model, acc) {
     return {
       ...mk(ti), q, q10: quantile(st, 0.10), q90: quantile(st, 0.90), pAbove, hist: Array.from(hist, (v) => v / N),
       advByScore: Array.from(adv, (v, b) => (hist[b] > Math.max(40, N * 0.0006) ? v / hist[b] : null)), members,
+      // average and median payout when the team's own score lands in each bin
+      payByScore: ps ? Array.from(evB, (v, b) => (hist[b] > Math.max(40, N * 0.0006) ? v / hist[b] : null)) : null,
+      medByScore: ps ? byBin.map((l, b) => (hist[b] > Math.max(40, N * 0.0006) ? l.sort((x, y) => x - y)[(l.length - 1) >> 1] : null)) : null,
     };
   });
 
   const lev = teams.map((t, ti) => {
-    const base = pAdvT(ti);
+    if (!binTop2[ti]) return null;
+    const base = evT(ti);
     return sp.map((p, i) => {
       const cnt = [0, 1, 2, 3].map((b) => binCnt[i * 4 + b]);
       const p2 = [0, 1, 2, 3].map((b) => (cnt[b] >= 30 ? binTop2[ti][i * 4 + b] / cnt[b] : null));
@@ -607,7 +676,7 @@ function summarize(model, acc) {
     const cs = Float32Array.from(cutS[p]).sort();
     return {
       teamIdx: pd.teamIdx, k: pd.k,
-      h2h: pd.teamIdx.map((ta) => Array.from(h2h[ta], (v) => v / N)),
+      h2h: pd.teamIdx.map((ta) => (h2h[ta] ? Array.from(h2h[ta], (v) => v / N) : null)),
       bar: { mean: cs.reduce((s, v) => s + v, 0) / N, q: [0.05, 0.25, 0.5, 0.75, 0.95].map((x) => quantile(cs, x)) },
     };
   });

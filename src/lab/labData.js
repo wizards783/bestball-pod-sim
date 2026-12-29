@@ -186,7 +186,7 @@ export function buildPodsData(pods, fmt, settings, opts = {}) {
       gi = groupIdx.get(p.contest);
     }
     return {
-      id: p.key, k: p.k, meta: { contest: p.contest, contestShort: p.contestShort, podNo: p.podNo, size: p.size, k: p.k, lineup: p.lineup, fee: p.fee, prize: p.prize },
+      id: p.key, k: p.k, payouts: p.payouts, meta: { payouts: p.payouts, contest: p.contest, contestShort: p.contestShort, podNo: p.podNo, size: p.size, k: p.k, lineup: p.lineup, fee: p.fee, prize: p.prize },
       teams: p.teams.map((t) => {
         const c = (seen.get(t.user) || 0) + 1; seen.set(t.user, c);
         const dup = p.teams.filter((x) => x.user === t.user).length > 1;

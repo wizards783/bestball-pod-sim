@@ -4,7 +4,7 @@ import { colorVar } from '../util.js';
 const POSITIONS = ['QB', 'RB', 'WR', 'TE'];
 const YOURS = [['all', 'All'], ['mine', 'You own'], ['not', 'You don\'t own']];
 
-// Who owns whom inside one pod. Filter by position (pick any combination) and search by player, NFL team or owner.
+// Who owns whom inside one contest. Filter by position (pick any combination) and search by player, NFL team or owner.
 export default function Ownership({ data, slots }) {
   const teams = data.teams;
   const n = teams.length;
@@ -44,7 +44,7 @@ export default function Ownership({ data, slots }) {
 
   return (
     <div className="card">
-      <h2>Ownership in this pod</h2>
+      <h2>Ownership in this contest</h2>
       <div className="cap">
         How many of the {n} teams roster each player{meName ? `, and who. You own ${mineCount} players here; ${sharedWithMe} of them are also on at least one other team.` : '.'} Pick several positions at once, or none to show every position.
         Search matches the player, his NFL team or an owner's name.
@@ -76,11 +76,12 @@ export default function Ownership({ data, slots }) {
                 <td className="num" style={{ whiteSpace: 'nowrap' }}><b>{cnt}</b> <span className="tiny">of {n} · {Math.round(pct * 100)}%</span></td>
                 <td style={{ minWidth: 220 }}>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 10px' }}>
-                    {owners.map((o) => (
+                    {(owners.length > 15 ? [...owners].sort((a, b) => (b === meName) - (a === meName)).slice(0, 12) : owners).map((o) => (
                       <span key={o} className="tiny" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: o === meName ? 600 : 400, color: o === meName ? 'var(--text-primary)' : undefined }}>
                         <span className="dot" style={{ background: colorVar(slots[o]), width: 8, height: 8 }} />{o}{o === meName ? ' (you)' : ''}
                       </span>
                     ))}
+                    {owners.length > 15 && <span className="tiny" title={owners.join(', ')}>+{owners.length - 12} more</span>}
                   </div>
                 </td>
                 <td className="num">{Math.round(p.p * 100)}%</td>

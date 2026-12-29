@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { slotOfGame, pp, pct, num, colorVar, poss, Poss } from '../util.js';
+import { money, moneyD, pct, poss } from '../util.js';
 import { Owners } from './charts.jsx';
 import { swings } from './lev.js';
 
@@ -21,7 +21,7 @@ export default function Leverage({ data, result, slots }) {
   return (
     <div className="grid">
       <div className="controls">
-        <label>Rooting guide for: <select value={ti} onChange={(e) => setTi(+e.target.value)}>{result.teams.map((t, i) => <option key={t.name} value={i}>{t.name}{t.isMe ? ' (you)' : ''}</option>)}</select></label>
+        <label>Rooting guide for: <select value={ti} onChange={(e) => setTi(+e.target.value)}>{result.teams.map((t, i) => (result.leverage[i] ? <option key={t.name} value={i}>{t.name}{t.isMe ? ' (you)' : ''}</option> : null))}</select></label>
         <div className="seg" role="group" aria-label="Scope">
           {[['all', 'Everyone'], ['mine', 'Own players'], ['rivals', 'Rivals only']].map(([k, l]) => <button key={k} aria-pressed={scope === k} onClick={() => setScope(k)}>{l}</button>)}
         </div>
@@ -29,8 +29,8 @@ export default function Leverage({ data, result, slots }) {
       </div>
 
       <div className="card">
-        <h2>Who swings {poss(team)} odds most</h2>
-        <div className="cap">For each player: {poss(team)} chance to advance when he has a <b>boom</b> game (top third of his own outcomes) minus when he <b>busts</b> (bottom third). Blue bars = you want him to boom. Red = you want him to bust (a rival's player). Values in percentage points of advance probability. Base: {pct(team.pAdv)}.</div>
+        <h2>Who swings {poss(team)} EV most</h2>
+        <div className="cap">For each player: {poss(team)} expected payout when he has a <b>boom</b> game (top third of his own outcomes) minus when he <b>busts</b> (bottom third). Blue bars = you want him to boom. Red = you want him to bust (a rival's player). Values are dollars. Base EV: {money(team.ev)}.</div>
         <div className="swing">
           <div className="swrow head"><div className="swhead">Player</div><div className="swhead">← root against · root for →</div><div className="swhead" style={{ textAlign: 'right' }}>Boom−bust</div><div className="swhead" style={{ textAlign: 'right' }}>Sits−plays</div></div>
           {filt.map((s) => {
@@ -43,29 +43,29 @@ export default function Leverage({ data, result, slots }) {
                   <div className="l1"><span className={'pill pos-' + s.pos}>{s.pos}</span>{s.name}<Owners names={s.owners} slots={slots} /></div>
                   <div className="l2">{s.p.team} {g ? `${s.p.home ? 'vs' : '@'} ${s.p.opp} · ${g.day} ${g.time.replace(' ET', '')}` : ''}{own ? ' · yours' : ''}{s.pOut > 0.02 ? ` · ${Math.round(s.pOut * 100)}% out` : ''}</div>
                 </div>
-                <div className="dv" role="img" aria-label={`${s.name}: ${s.boomBust >= 0 ? 'root for' : 'root against'} ${pp(s.boomBust)} points`}>
+                <div className="dv" role="img" aria-label={`${s.name}: ${s.boomBust >= 0 ? 'root for' : 'root against'} ${moneyD(s.boomBust)}`}>
                   <div className="mid" />
                   {s.boomBust >= 0 ? <div className="b pos" style={{ left: '50%', width: `${w}%` }} /> : <div className="b neg" style={{ right: '50%', width: `${w}%` }} />}
                 </div>
-                <div className={'num ' + (s.boomBust >= 0 ? 'pos-t' : 'neg-t')} style={{ textAlign: 'right', fontWeight: 600 }}>{pp(s.boomBust)}</div>
-                <div className="num muted" style={{ textAlign: 'right' }}>{s.avail === null ? '' : pp(-s.avail)}</div>
+                <div className={'num ' + (s.boomBust >= 0 ? 'pos-t' : 'neg-t')} style={{ textAlign: 'right', fontWeight: 600 }}>{moneyD(s.boomBust)}</div>
+                <div className="num muted" style={{ textAlign: 'right' }}>{s.avail === null ? '' : moneyD(-s.avail)}</div>
               </div>
             );
           })}
         </div>
-        <div className="tiny" style={{ marginTop: 8 }}>"Sits−plays" = change in {poss(team)} advance odds if the player is inactive vs. active (only for players with real availability doubt).</div>
+        <div className="tiny" style={{ marginTop: 8 }}>"Sits−plays" = change in {poss(team)} EV if the player is inactive vs. active (only for players with real availability doubt).</div>
       </div>
 
       <div className="card">
         <h2>Availability swings</h2>
-        <div className="cap">Players whose inactive/active status moves {poss(team)} advance odds the most. Every player is 100% or 0% to play by default, so this is empty unless you set a Plays % between 0 and 100 on the Inputs tab (for a what-if on a player who is questionable or whose status is about to change).</div>
+        <div className="cap">Players whose inactive/active status moves {poss(team)} EV the most. Every player is 100% or 0% to play by default, so this is empty unless you set a Plays % between 0 and 100 on the Inputs tab (for a what-if on a player who is questionable or whose status is about to change).</div>
         <table className="tbl">
-          <thead><tr><th>Player</th><th>Owners</th><th className="num">Plays</th><th className="num">Advance if sits</th><th className="num">Advance if plays</th><th className="num">Swing</th></tr></thead>
+          <thead><tr><th>Player</th><th>Owners</th><th className="num">Plays</th><th className="num">EV if sits</th><th className="num">EV if plays</th><th className="num">Swing</th></tr></thead>
           <tbody>
             {avail.map((s) => (
               <tr key={s.id}><td><span className={'pill pos-' + s.pos}>{s.pos}</span> <b>{s.name}</b> <span className="tiny">{s.p.team}</span></td><td><Owners names={s.owners} slots={slots} /></td>
-                <td className="num">{pct(1 - s.pOut, 0)}</td><td className="num">{pct(s.p2[0])}</td><td className="num">{pct(s.p2[0] + s.avail)}</td>
-                <td className={'num ' + (s.avail >= 0 ? 'pos' : 'neg')}><b>{pp(s.avail)}</b></td></tr>
+                <td className="num">{pct(1 - s.pOut, 0)}</td><td className="num">{money(s.p2[0])}</td><td className="num">{money(s.p2[0] + s.avail)}</td>
+                <td className={'num ' + (s.avail >= 0 ? 'pos' : 'neg')}><b>{moneyD(s.avail)}</b></td></tr>
             ))}
             {avail.length === 0 && <tr><td colSpan="6" className="muted">No players with a Plays % between 0 and 100 (set one on the Inputs tab for a what-if).</td></tr>}
           </tbody>

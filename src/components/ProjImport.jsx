@@ -11,7 +11,7 @@ export default function ProjImport({ imp, error, busy, onFile, onClear }) {
     <div className="card">
       <h2>Your projections (CSV)</h2>
       <div className="cap">
-        Use your own numbers instead of the built-in (Sleeper) projections. The <b>DK Proj</b> column drives DraftKings pods and the <b>Half PPR Proj</b> column drives Underdog pods; players are found by <b>Player</b> (with <b>Team</b> and <b>Pos</b> to break ties). If the file has <b>DK Ceiling</b> and <b>FD Ceiling</b> columns (the average of a player’s top 25% of outcomes) they set how big each player’s good games are: DK Ceiling for DraftKings, and FD Ceiling for Underdog after backing out FanDuel’s 300/100/100-yard bonuses (sized from each player’s FD Proj minus Half PPR Proj).
+        Use your own numbers instead of the built-in (Sleeper) projections. The <b>DK Proj</b> column drives DraftKings contests and the <b>Half PPR Proj</b> column drives Underdog contests; players are found by <b>Player</b> (with <b>Team</b> and <b>Pos</b> to break ties). If the file has <b>DK Ceiling</b> and <b>FD Ceiling</b> columns (the average of a player’s top 25% of outcomes) they set how big each player’s good games are: DK Ceiling for DraftKings, and FD Ceiling for Underdog after backing out FanDuel’s 300/100/100-yard bonuses (sized from each player’s FD Proj minus Half PPR Proj).
         Every player who has a projection is treated as <b>100% to play</b>; K and DST rows and and anyone the file doesn't list, or lists with a blank or 0 projection, is treated as <b>out (0%)</b>.
         Values you type in the table below still take priority. The file stays in this browser (it isn't uploaded anywhere or added to the site).
       </div>

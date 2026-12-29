@@ -1,7 +1,30 @@
 import React, { useMemo, useState } from 'react';
-import { colorVar, pct } from '../util.js';
+import { BIG_FIELD, colorVar, money, pct, topTeams } from '../util.js';
 
-export default function Matrix({ data, result, slots }) {
+// Big fields: just you against the strongest teams.
+function VsField({ data, result }) {
+  const mi = result.teams.findIndex((t) => t.isMe), row = result.h2h[mi];
+  const mine = new Set(data.teams[mi].players.map((p) => p.id));
+  const byId = new Map(data.players.map((p) => [p.id, p]));
+  const list = topTeams(result.teams, 40).filter((t) => !t.isMe).sort((a, b) => b.ev - a.ev);
+  return (
+    <div className="card">
+      <h2>You against the field's best</h2>
+      <div className="cap">The {list.length} strongest of {result.teams.length} teams by EV (plus your other teams), how often you outscore each, and how many live players you share.</div>
+      <div className="tbl-wrap"><table className="tbl">
+        <thead><tr><th>Team</th><th className="num">EV</th><th className="num">Avg score</th><th className="num">You outscore them</th><th className="num">Shared players</th></tr></thead>
+        <tbody>{list.map((t) => { const i = result.teams.indexOf(t), sh = data.teams[i].players.filter((p) => mine.has(p.id) && byId.get(p.id).p > 0).map((p) => byId.get(p.id).name); return (
+          <tr key={t.name}><td>{t.mine ? <b>{t.name}</b> : t.name}</td><td className="num">{money(t.ev)}</td><td className="num">{t.mean.toFixed(1)}</td><td className="num"><b>{pct(row[i], 0)}</b></td><td className="num" title={sh.join(', ')}>{sh.length}</td></tr>); })}</tbody>
+      </table></div>
+    </div>
+  );
+}
+
+export default function Matrix(props) {
+  return props.result.teams.length > BIG_FIELD ? <VsField {...props} /> : <SmallMatrix {...props} />;
+}
+
+function SmallMatrix({ data, result, slots }) {
   const teams = result.teams;
   const [hov, setHov] = useState(null);
   const overlap = useMemo(() => {
@@ -13,7 +36,7 @@ export default function Matrix({ data, result, slots }) {
     <div className="grid">
       <div className="card">
         <h2>Head-to-head</h2>
-        <div className="cap">Chance the <b>row</b> team outscores the <b>column</b> team. Useful for the fight to advance: the teams you most often lose to are the ones you need to leapfrog.</div>
+        <div className="cap">Chance the <b>row</b> team outscores the <b>column</b> team. The teams you most often lose to are the ones you need to leapfrog for the bigger payouts.</div>
         <div className="tbl-wrap"><table className="tbl">
           <thead><tr><th></th>{teams.map((t) => <th key={t.name} className="num" style={{ textAlign: 'center', whiteSpace: 'normal', fontSize: 11 }}><span className="dot" style={{ background: colorVar(slots[t.name]), marginRight: 4 }} />{t.name}</th>)}</tr></thead>
           <tbody>{teams.map((r, i) => (

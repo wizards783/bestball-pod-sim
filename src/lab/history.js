@@ -1,21 +1,20 @@
-// Odds history: every team's chance to advance, recorded as the live simulations finish, so the week can be charted afterwards.
-// Compact on purpose (it lives in localStorage next to the uploaded pods): one byte per team per snapshot, base64 on disk.
-const KEY = 'bestball-history-v1';
-const MISSING = 255;                      // team not present in that snapshot (e.g. uploaded later)
+// EV history: every team's expected payout, recorded as the live simulations finish, so the week can be charted afterwards.
+// Compact on purpose (it lives in localStorage next to the uploaded contests): a 4-byte float per team per snapshot, base64 on disk.
+const KEY = 'bestball-history-v2';
+const MISSING = NaN;                      // team not present in that snapshot (e.g. uploaded later)
 const MIN_GAP_MS = 4 * 60000;             // while a game is on, keep a snapshot at most this often
 
-const enc = (p) => Math.max(0, Math.min(254, Math.round(p * 254)));
-const dec = (b) => (b === MISSING ? null : b / 254);
+const dec = (v) => (Number.isNaN(v) ? null : v);
 
-export const emptyHistory = (season, week) => ({ v: 1, season, week, dk: { keys: [], snaps: [] }, ud: { keys: [], snaps: [] } });
+export const emptyHistory = (season, week) => ({ v: 2, season, week, dk: { keys: [], snaps: [] }, ud: { keys: [], snaps: [] } });
 
-function toB64(u8) { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
-function fromB64(s) { const bin = atob(s); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
+function toB64(f32) { const u8 = new Uint8Array(f32.buffer, f32.byteOffset, f32.byteLength); let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
+function fromB64(s) { const bin = atob(s); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new Float32Array(u.buffer); }
 
 export function loadHistory(season, week, storage = globalThis.localStorage) {
   try {
     const raw = JSON.parse(storage.getItem(KEY));
-    if (!raw || raw.v !== 1 || raw.season !== season || raw.week !== week) return emptyHistory(season, week);
+    if (!raw || raw.v !== 2 || raw.season !== season || raw.week !== week) return emptyHistory(season, week);
     const out = emptyHistory(season, week);
     for (const f of ['dk', 'ud']) {
       const r = raw[f] || { keys: [], snaps: [] };
@@ -25,12 +24,12 @@ export function loadHistory(season, week, storage = globalThis.localStorage) {
   } catch (e) { return emptyHistory(season, week); }
 }
 
-const ser = (h) => JSON.stringify({ v: 1, season: h.season, week: h.week, ...Object.fromEntries(['dk', 'ud'].map((f) => [f, { keys: h[f].keys, snaps: h[f].snaps.map((s) => ({ t: s.t, rec: s.rec, fin: s.fin, ip: s.ip, a: toB64(s.a) })) }])) });
+const ser = (h) => JSON.stringify({ v: 2, season: h.season, week: h.week, ...Object.fromEntries(['dk', 'ud'].map((f) => [f, { keys: h[f].keys, snaps: h[f].snaps.map((s) => ({ t: s.t, rec: s.rec, fin: s.fin, ip: s.ip, a: toB64(s.a) })) }])) });
 
 // Returns the history actually kept (thinned if the browser's storage was full), or null if nothing could be saved.
 export function saveHistory(h, storage = globalThis.localStorage) {
   let cur = h;
-  for (let attempt = 0; attempt < 4; attempt++) {
+  for (let attempt = 0; attempt < 7; attempt++) {
     try { storage.setItem(KEY, ser(cur)); return cur; } catch (e) { /* quota: drop every other snapshot (keeping first and last) and retry */ }
     cur = { ...cur };
     for (const f of ['dk', 'ud']) { const sn = cur[f].snaps; cur[f] = { keys: cur[f].keys, snaps: sn.filter((_, i) => i === 0 || i === sn.length - 1 || i % 2 === 0) }; }
@@ -38,7 +37,7 @@ export function saveHistory(h, storage = globalThis.localStorage) {
   return null;
 }
 
-// Add one snapshot for a format. keys/probs are parallel arrays (team key, chance to advance). meta = { t, rec, fin, ip }:
+// Add one snapshot for a format. keys/probs are parallel arrays (team key, expected payout). meta = { t, rec, fin, ip }:
 //   t = when the sim finished, rec = signature of the live state it used, fin = games' final scores locked, ip = games in progress.
 // Returns the same object if the snapshot is not worth keeping (nothing new in the live state, or too soon after the last one).
 export function recordSnapshot(h, fmt, keys, probs, meta) {
@@ -54,7 +53,7 @@ export function recordSnapshot(h, fmt, keys, probs, meta) {
   return { ...h, [fmt]: { keys: rk, snaps: [...snaps, { t: meta.t, rec: meta.rec, fin: meta.fin, ip: meta.ip, a }] } };
 }
 
-// Team list grown to include any new keys (older readings get "missing" for them) plus the new reading's byte row.
+// Team list grown to include any new keys (older readings get "missing" for them) plus the new reading's row.
 function withKeys(cur, keys, probs) {
   const idx = new Map(cur.keys.map((k, i) => [k, i]));
   let rk = cur.keys, snaps = cur.snaps;
@@ -62,10 +61,10 @@ function withKeys(cur, keys, probs) {
   if (fresh.length) {
     fresh.forEach((k) => idx.set(k, idx.size));
     rk = cur.keys.concat(fresh);
-    snaps = snaps.map((s) => { const a = new Uint8Array(rk.length).fill(MISSING); a.set(s.a); return { ...s, a }; });
+    snaps = snaps.map((s) => { const a = new Float32Array(rk.length).fill(MISSING); a.set(s.a); return { ...s, a }; });
   }
-  const a = new Uint8Array(rk.length).fill(MISSING);
-  keys.forEach((k, i) => { a[idx.get(k)] = enc(probs[i]); });
+  const a = new Float32Array(rk.length).fill(MISSING);
+  keys.forEach((k, i) => { a[idx.get(k)] = probs[i]; });
   return { rk, snaps, a };
 }
 
@@ -94,7 +93,7 @@ export function seriesFor(h, fmt, key) {
   return out;
 }
 
-// Expected number of advancing teams over time for a set of teams (usually "my teams"), across formats.
+// Combined expected payout over time for a set of teams (usually "my teams"), across formats.
 // Each format is a step function between its snapshots; the combined line starts once every format has a first reading.
 export function sumSeries(h, parts) {
   const per = parts.map(({ fmt, keys }) => {

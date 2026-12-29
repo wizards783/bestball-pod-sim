@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { colorVar, pct, smooth, cutName } from '../util.js';
+import { colorVar, money, moneyK, niceMoneyTicks, pct, smooth, cutName } from '../util.js';
 
 export function useWidth() {
   const ref = useRef(null);
@@ -14,6 +14,7 @@ export function useWidth() {
 }
 
 export function Owners({ names, slots }) {
+  if (names.length > 12) return <span className="tiny" title={names.join(', ')}>{names.length} teams</span>;
   return (
     <span className="owners" aria-label={'Owned by ' + names.join(', ')}>
       {names.map((n) => (
@@ -37,13 +38,14 @@ export function Legend({ teams, slots, active, setActive }) {
   );
 }
 
-// Overlaid score distributions for every team in the pod, with the advancement-cutoff band.
-export function DensityChart({ result, slots, active, setActive }) {
+// Overlaid score distributions for every team in the pod, with the band for the winning score. show = names to draw (all if not given).
+export function DensityChart({ result, slots, active, setActive, show }) {
   const [ref, w] = useWidth();
   const [hover, setHover] = useState(null);
   const h = 260, m = { l: 36, r: 12, t: 12, b: 28 };
   const iw = w - m.l - m.r, ih = h - m.t - m.b;
-  const { edges, teams, bar } = result;
+  const { edges, bar } = result;
+  const teams = show ? result.teams.filter((t) => show.has(t.name)) : result.teams;
   const step = edges[1] - edges[0];
   const centers = edges.slice(0, -1).map((e) => e + step / 2);
   const sm = teams.map((t) => smooth(t.hist));
@@ -63,7 +65,7 @@ export function DensityChart({ result, slots, active, setActive }) {
   };
   return (
     <div className="chart" ref={ref}>
-      <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label="Distribution of best-ball team scores for each team in the pod" onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
+      <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label="Distribution of best-ball team scores for each team" onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
         <rect x={x(bar.q[1])} y={m.t} width={x(bar.q[3]) - x(bar.q[1])} height={ih} fill="var(--text-tertiary)" opacity="0.14" />
         <line x1={x(bar.q[2])} x2={x(bar.q[2])} y1={m.t} y2={m.t + ih} stroke="var(--text-tertiary)" strokeDasharray="4 3" />
         <text x={x(bar.q[2]) + 4} y={m.t + 10} fontSize="11" fill="var(--text-secondary)">{cutName(teams[0].k)} score: median {bar.q[2].toFixed(0)}</text>
@@ -90,43 +92,48 @@ export function DensityChart({ result, slots, active, setActive }) {
   );
 }
 
-// P(advance) as a function of the team's own score.
-export function AdvanceCurve({ team, result, color }) {
+// Expected and median payout as a function of the team's own score.
+export function PayoutCurve({ team, result, color }) {
   const [ref, w] = useWidth();
   const [hover, setHover] = useState(null);
-  const h = 220, m = { l: 40, r: 12, t: 10, b: 28 };
+  const h = 230, m = { l: 48, r: 12, t: 10, b: 28 };
   const iw = w - m.l - m.r, ih = h - m.t - m.b;
   const { edges } = result;
   const step = edges[1] - edges[0];
-  const pts = team.advByScore.map((v, i) => (v === null ? null : { s: edges[i] + step / 2, v })).filter(Boolean);
+  const pts = team.payByScore.map((v, i) => (v === null ? null : { s: edges[i] + step / 2, v, med: team.medByScore[i] })).filter(Boolean);
+  if (pts.length < 2) return <div className="muted">Not enough spread in this team's score to draw a curve.</div>;
+  const ymax = Math.max(0.01, ...pts.map((p) => Math.max(p.v, p.med))) * 1.06;
   const x = (v) => m.l + ((v - edges[0]) / (edges[edges.length - 1] - edges[0])) * iw;
-  const y = (v) => m.t + ih - v * ih;
-  const cross = (lvl) => { for (let i = 1; i < pts.length; i++) if (pts[i - 1].v < lvl && pts[i].v >= lvl) { const f = (lvl - pts[i - 1].v) / (pts[i].v - pts[i - 1].v); return pts[i - 1].s + f * (pts[i].s - pts[i - 1].s); } return null; };
-  const need = [0.25, 0.5, 0.75, 0.9].map((l) => [l, cross(l)]);
+  const y = (v) => m.t + ih - (v / ymax) * ih;
+  const line = (k) => pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.s).toFixed(1)},${y(p[k]).toFixed(1)}`).join('');
+  const reach = (goal) => { const p = pts.find((q) => q.v >= goal); return p ? Math.round(p.s) : null; };
+  const goals = [1, 2, 5].map((k) => [k, reach(team.evBase * k)]);
   const ticks = []; for (let v = Math.ceil(edges[0] / 20) * 20; v <= edges[edges.length - 1]; v += 20) ticks.push(v);
   const onMove = (e) => {
     const r = e.currentTarget.getBoundingClientRect();
-    const px = e.clientX - r.left;
-    const sc = edges[0] + ((px - m.l) / iw) * (edges[edges.length - 1] - edges[0]);
+    const sc = edges[0] + ((e.clientX - r.left - m.l) / iw) * (edges[edges.length - 1] - edges[0]);
     let best = null; for (const p of pts) if (!best || Math.abs(p.s - sc) < Math.abs(best.s - sc)) best = p;
     setHover(best);
   };
   return (
     <div>
       <div className="chart" ref={ref}>
-        <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`Chance ${team.name} finishes top two given its own score`} onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
+        <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`Average and median payout for ${team.name} given its own score`} onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
           <g className="axis">
-            {[0, 0.25, 0.5, 0.75, 1].map((v) => (<g key={v}><line className="gridline" x1={m.l} x2={m.l + iw} y1={y(v)} y2={y(v)} /><text x={m.l - 6} y={y(v) + 4} textAnchor="end">{Math.round(v * 100)}%</text></g>))}
+            {niceMoneyTicks(ymax).map((v) => (<g key={v}><line className="gridline" x1={m.l} x2={m.l + iw} y1={y(v)} y2={y(v)} /><text x={m.l - 6} y={y(v) + 4} textAnchor="end">{moneyK(v)}</text></g>))}
             {ticks.map((v) => (<text key={v} x={x(v)} y={h - 8} textAnchor="middle">{v}</text>))}
           </g>
-          <path d={pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.s).toFixed(1)},${y(p.v).toFixed(1)}`).join('')} fill="none" stroke={color} strokeWidth="2.5" strokeLinejoin="round" />
+          <path d={line('med')} fill="none" stroke="var(--text-secondary)" strokeWidth="1.75" strokeDasharray="5 4" strokeLinejoin="round" />
+          <path d={line('v')} fill="none" stroke={color} strokeWidth="2.5" strokeLinejoin="round" />
           {hover && <g><line x1={x(hover.s)} x2={x(hover.s)} y1={m.t} y2={m.t + ih} stroke="var(--text-secondary)" /><circle cx={x(hover.s)} cy={y(hover.v)} r="4.5" fill={color} stroke="var(--surface-1)" strokeWidth="2" /></g>}
         </svg>
-        {hover && (<div className="tip" style={{ left: Math.min(x(hover.s) + 12, w - 170), top: 10 }}><div className="t">Score {Math.round(hover.s - step / 2)}–{Math.round(hover.s + step / 2)}</div><div className="r"><span>Chance to advance</span><b className="num">{pct(hover.v, 0)}</b></div></div>)}
+        {hover && (<div className="tip" style={{ left: Math.max(4, Math.min(x(hover.s) + 12, w - 170)), top: 10 }}><div className="t">Score {Math.round(hover.s - step / 2)}–{Math.round(hover.s + step / 2)}</div><div className="r"><span>Average payout</span><b className="num">{money(hover.v)}</b></div><div className="r"><span>Median payout</span><b className="num">{money(hover.med)}</b></div></div>)}
       </div>
-      <div className="chips">
-        {need.map(([l, s]) => (<span className="chip" key={l}>{Math.round(l * 100)}% to advance at <b>{s ? Math.round(s) : '–'}</b> pts</span>))}
+      <div className="legend">
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><span className="sw" style={{ background: color }} />Average payout</span>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><span className="sw" style={{ background: 'var(--text-secondary)' }} />Median payout (dashed)</span>
       </div>
+      {team.evBase > 0 && <div className="chips">{goals.filter(([, s]) => s !== null).map(([k, s]) => (<span className="chip" key={k}>Averages {money(team.evBase * k)}{k === 1 ? ' (an equal share)' : ` (${k}× share)`} at <b>{s === null ? '–' : `about ${s}`}</b> pts</span>))}</div>}
     </div>
   );
 }
@@ -179,59 +186,3 @@ export function SeriesDensity({ edges, series, band, label }) {
   );
 }
 
-// Distribution of "how many of my teams advance": simulated (with shared NFL outcomes across pods),
-// vs. the same count if every pod were independent, vs. a baseline where every team is equally strong.
-export function AdvHistChart({ sim, indep, base }) {
-  const [ref, w] = useWidth();
-  const [hover, setHover] = useState(null);
-  const h = 270, m = { l: 40, r: 12, t: 14, b: 38 };
-  const iw = w - m.l - m.r, ih = h - m.t - m.b;
-  const len = sim.length;
-  const at = (a, i) => a[i] || 0;
-  const live = (i) => Math.max(at(sim, i), at(indep, i), at(base, i)) >= 0.0008;
-  let lo = 0, hi = len - 1;
-  while (lo < hi && !live(lo)) lo++;
-  while (hi > lo && !live(hi)) hi--;
-  lo = Math.max(0, lo - 1); hi = Math.min(len - 1, hi + 1);
-  const n = hi - lo + 1;
-  const ymax = Math.max(...Array.from({ length: n }, (_, j) => Math.max(at(sim, lo + j), at(indep, lo + j), at(base, lo + j)))) * 1.12;
-  const bw = iw / n;
-  const cx = (i) => m.l + (i - lo + 0.5) * bw;
-  const y = (v) => m.t + ih - (v / ymax) * ih;
-  const line = (a) => Array.from({ length: n }, (_, j) => `${j ? 'L' : 'M'}${cx(lo + j).toFixed(1)},${y(at(a, lo + j)).toFixed(1)}`).join('');
-  const step = n > 30 ? 5 : n > 16 ? 2 : 1;
-  const ticks = []; for (let i = lo; i <= hi; i++) if (i % step === 0) ticks.push(i);
-  const mean = sim.reduce((s, v, i) => s + v * i, 0);
-  let cum = 0; const cge = sim.map((_, i) => { let s = 0; for (let j = i; j < len; j++) s += sim[j]; return s; });
-  const onMove = (e) => {
-    const r = e.currentTarget.getBoundingClientRect();
-    const i = Math.floor((e.clientX - r.left - m.l) / bw) + lo;
-    setHover(i >= lo && i <= hi ? { i, px: cx(i) } : null);
-  };
-  return (
-    <div className="chart" ref={ref}>
-      <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label="Distribution of the number of your teams that advance" onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
-        <g className="axis">
-          {[0, 0.25, 0.5, 0.75, 1].map((f) => { const v = ymax * f; return (<g key={f}><line className="gridline" x1={m.l} x2={m.l + iw} y1={y(v)} y2={y(v)} opacity="0.5" /><text x={m.l - 6} y={y(v) + 4} textAnchor="end">{(v * 100).toFixed(0)}%</text></g>); })}
-          <line x1={m.l} x2={m.l + iw} y1={m.t + ih} y2={m.t + ih} />
-          {ticks.map((i) => <text key={i} x={cx(i)} y={h - 20} textAnchor="middle">{i}</text>)}
-          <text x={m.l + iw / 2} y={h - 4} textAnchor="middle">number of your teams that advance</text>
-        </g>
-        {Array.from({ length: n }, (_, j) => { const i = lo + j; return <rect key={i} x={cx(i) - Math.max(2, bw * 0.34)} width={Math.max(4, bw * 0.68)} y={y(at(sim, i))} height={m.t + ih - y(at(sim, i))} rx="2" fill="var(--series-1)" opacity={hover && hover.i !== i ? 0.55 : 0.95} />; })}
-        <path d={line(indep)} fill="none" stroke="var(--series-2)" strokeWidth="2" strokeLinejoin="round" />
-        {Array.from({ length: n }, (_, j) => <circle key={j} cx={cx(lo + j)} cy={y(at(indep, lo + j))} r="3" fill="var(--series-2)" stroke="var(--surface-1)" strokeWidth="2" />)}
-        <path d={line(base)} fill="none" stroke="var(--text-secondary)" strokeWidth="1.75" strokeDasharray="5 4" strokeLinejoin="round" />
-        <line x1={m.l + (mean - lo + 0.5) * bw} x2={m.l + (mean - lo + 0.5) * bw} y1={m.t} y2={m.t + ih} stroke="var(--series-1)" strokeDasharray="2 3" />
-      </svg>
-      {hover && (
-        <div className="tip" style={{ left: Math.min(hover.px + 14, w - 230), top: 8 }}>
-          <div className="t">{hover.i} of your teams advance</div>
-          <div className="r"><span><span className="dot" style={{ background: 'var(--series-1)' }} />Simulated</span><span className="num">{pct(at(sim, hover.i), 1)}</span></div>
-          <div className="r"><span><span className="dot" style={{ background: 'var(--series-2)' }} />If pods were independent</span><span className="num">{pct(at(indep, hover.i), 1)}</span></div>
-          <div className="r"><span><span className="dot" style={{ background: 'var(--text-secondary)' }} />Equal-strength baseline</span><span className="num">{pct(at(base, hover.i), 1)}</span></div>
-          <div className="r"><span>At least {hover.i}</span><span className="num">{pct(cge[hover.i], 0)}</span></div>
-        </div>
-      )}
-    </div>
-  );
-}

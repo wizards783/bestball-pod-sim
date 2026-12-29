@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { startSim } from './sim/runner.js';
-import { DEFAULT_SETTINGS, isDefault, teamSlots, pct } from './util.js';
+import { BIG_FIELD, DEFAULT_SETTINGS, isDefault, money, teamSlots } from './util.js';
+import { parsePayouts } from './lab/payouts.js';
 import { FORMATS, U, buildPodsData, engineSettings, getPlayer, withImport } from './lab/labData.js';
 import { parseProjectionsCsv, loadProjImport, saveProjImport, impView } from './lab/projCsv.js';
 import { checkForNewerData, ageHours, builtMs, STALE_HOURS } from './data/refresh.js';
@@ -29,7 +30,7 @@ import Ownership from './components/Ownership.jsx';
 import Editor from './components/Editor.jsx';
 import About from './components/About.jsx';
 
-const K = { store: 'bestball-portfolio-v2', res: 'bestball-portfolio-results-v2', settings: `bestball-pod-sim-w${U.meta.week}-v1`, sel: 'bestball-selection-v2', liveCfg: 'bestball-livegame-v1' };
+const K = { store: 'bestball-portfolio-v2', res: 'bestball-portfolio-results-v3', pay: `bestball-payouts-w${U.meta.week}-v1`, settings: `bestball-pod-sim-w${U.meta.week}-v1`, sel: 'bestball-selection-v2', liveCfg: 'bestball-livegame-v1' };
 const DEFAULT_LIVE_CFG = { on: true, every: 2, strength: 1 };
 const load = (key, dflt) => { try { const v = JSON.parse(localStorage.getItem(key)); return v === null || v === undefined ? dflt : v; } catch (e) { return dflt; } };
 const save = (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)); return true; } catch (e) { return false; } };
@@ -43,11 +44,14 @@ function loadSettings() {
   if (old && old.params) return { ...DEFAULT_SETTINGS, params: { ...DEFAULT_SETTINGS.params, ...old.params } };
   return DEFAULT_SETTINGS;
 }
+// Big fields cost much more per simulated week, so they get fewer weeks (still at least 8,000).
+const podSims = (size, n) => (size <= BIG_FIELD ? n : Math.min(n, Math.max(8000, Math.round(3.6e6 / size))));
+const portSims = (pods, n) => { const teams = pods.reduce((s, p) => s + p.teams.length, 0); return Math.min(n, Math.max(8000, Math.round(2e7 / Math.max(1, teams)))); };
 function hash(str) { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
 
 const POD_TABS = new Set(['pod']);
 const HIDDEN_TABS = new Set(['needs']);   // built but not shown; remove a key here to bring its tab back
-const TABS = [['portfolio', 'Portfolio'], ['board', 'Live board'], ['needs', 'What you need'], ['pleverage', 'Portfolio leverage'], ['search', 'Find by player'], ['nearmiss', 'Near misses'], ['pod', 'Pod overview'], ['inputs', 'Inputs'], ['about', 'Method']].filter(([k]) => !HIDDEN_TABS.has(k));
+const TABS = [['portfolio', 'Portfolio'], ['board', 'Live board'], ['needs', 'What you need'], ['pleverage', 'Portfolio leverage'], ['search', 'Find by player'], ['nearmiss', 'Near misses'], ['pod', 'Contest overview'], ['inputs', 'Inputs'], ['about', 'Method']].filter(([k]) => !HIDDEN_TABS.has(k));
 const SUBS = [['overview', 'Overview & roster'], ['leverage', 'Leverage'], ['h2h', 'Head-to-head'], ['slate', 'Slate'], ['ownership', 'Ownership']];
 
 // ---------------------------------------------------------------- URL routing (hash based, so it works from a file and on GitHub Pages)
@@ -67,7 +71,7 @@ function routeHash(tab, sub, podKey, teamId) {
   return '#/pod/' + sub + (podKey && teamId ? '/' + encodeURIComponent(podKey) + '/' + encodeURIComponent(teamId) : '');
 }
 const routeTitle = (tab, sub) => {
-  const label = tab === 'pod' ? (SUBS.find(([k]) => k === sub) || [])[1] && 'Pod · ' + SUBS.find(([k]) => k === sub)[1] : (TABS.find(([k]) => k === tab) || [])[1];
+  const label = tab === 'pod' ? (SUBS.find(([k]) => k === sub) || [])[1] && 'Contest · ' + SUBS.find(([k]) => k === sub)[1] : (TABS.find(([k]) => k === tab) || [])[1];
   return label ? label + ' · ' + BASE_TITLE : BASE_TITLE;
 };
 
@@ -113,6 +117,7 @@ export default function App() {
     const saved = load(K.sel, { podKey: null, teamId: null, fmt: 'dk' });
     return route0.podKey && route0.teamId ? { podKey: route0.podKey, teamId: route0.teamId, fmt: route0.podKey.split(':')[0] === 'ud' ? 'ud' : 'dk' } : saved;
   });
+  const [payEdits, setPayEdits] = useState(() => load(K.pay, {}));   // payouts typed in by hand, { 'dk|contest name': '1=5000; ...' }
   const [port, setPort] = useState(() => load(K.res, {}));
   const [portStatus, setPortStatus] = useState({});
   const [podRun, setPodRun] = useState(null);
@@ -139,7 +144,7 @@ export default function App() {
   const histRef = useRef(hist);
   const [cpTick, setCpTick] = useState(0);
   const [needsCfg, setNeedsCfg] = useState({ goal: 'adv', min: 0.25, fmt: 'all', preview: false });   // What you need
-  const [search, setSearch] = useState({ picked: [], mode: 'all', scope: 'mine', fmtF: 'all', sort: { key: 'adv', dir: -1 } });   // Find by player
+  const [search, setSearch] = useState({ picked: [], mode: 'all', scope: 'mine', fmtF: 'all', sort: { key: 'ev', dir: -1 } });   // Find by player
   const [missUi, setMissUi] = useState({ maxMiss: String(DEFAULT_MISS), fmt: 'dk', sort: { key: 'proj', dir: -1 } });   // Near misses
   const pollNow = useRef(null);
   const liveFail = useRef(0);
@@ -153,6 +158,7 @@ export default function App() {
   useEffect(() => { setStorageWarn(!save(K.store, store)); }, [store]);
   useEffect(() => { save(K.settings, settings); }, [settings]);
   useEffect(() => { save(K.sel, sel); }, [sel]);
+  useEffect(() => { save(K.pay, payEdits); }, [payEdits]);
   useEffect(() => { save(K.liveCfg, liveCfg); }, [liveCfg]);
   useEffect(() => { save(K.res, port); }, [port]);
 
@@ -290,13 +296,18 @@ export default function App() {
   }));
 
   // ------------------------------------------------------------------ derived structure
-  const podsByFmt = useMemo(() => ({ dk: store.pods.filter((p) => p.format === 'dk'), ud: store.pods.filter((p) => p.format === 'ud') }), [store.pods]);
+  // every contest with its payouts as dollars by place: typed in by hand if you did, otherwise from the file ([] = none known)
+  const pods = useMemo(() => store.pods.map((p) => {
+    const payKey = p.format + '|' + p.contest, mine = parsePayouts(payEdits[payKey]).pays;
+    return { ...p, payKey, payEdited: !!mine, payouts: mine || parsePayouts(p.payouts).pays || [] };
+  }), [store.pods, payEdits]);
+  const podsByFmt = useMemo(() => ({ dk: pods.filter((p) => p.format === 'dk'), ud: pods.filter((p) => p.format === 'ud') }), [pods]);
   const formatsPresent = useMemo(() => ['dk', 'ud'].filter((f) => podsByFmt[f].length), [podsByFmt]);
   const files = useMemo(() => store.files.map((f) => {
     const ps = store.pods.filter((p) => p.fileId === f.id);
     return { ...f, podCount: ps.length, teamCount: ps.reduce((s, p) => s + p.teams.length, 0), mineCount: ps.reduce((s, p) => s + p.teams.filter((t) => t.mine).length, 0) };
   }), [store]);
-  const myTeams = useMemo(() => store.pods.flatMap((pod) => { const mine = pod.teams.filter((t) => t.mine); return mine.map((t, i) => ({ pod, team: t, format: pod.format, nth: i + 1, of: mine.length })); }), [store.pods]);
+  const myTeams = useMemo(() => pods.flatMap((pod) => { const mine = pod.teams.filter((t) => t.mine); return mine.map((t, i) => ({ pod, team: t, format: pod.format, nth: i + 1, of: mine.length })); }), [pods]);
   const selEntry = myTeams.find((x) => x.pod.key === sel.podKey && x.team.id === sel.teamId) || myTeams.find((x) => x.format === sel.fmt) || myTeams[0] || null;
   const fmtView = selEntry ? selEntry.format : (formatsPresent[0] || 'dk');
   const selectTeam = (podKey, teamId) => { const e = myTeams.find((x) => x.pod.key === podKey && x.team.id === teamId); if (e) setSel({ podKey, teamId, fmt: e.format }); };
@@ -331,9 +342,9 @@ export default function App() {
   // ------------------------------------------------------------------ portfolio runs (all pods of a format, light mode)
   const sigFor = (fmt) => {
     const pods = podsByFmt[fmt];
-    const body = pods.map((p) => p.key + p.k + p.lineup + p.teams.map((t) => t.id + (t.mine ? '*' : '') + t.players.join('.')).join('|')).join('~');
+    const body = pods.map((p) => p.key + p.k + p.lineup + p.payouts.join() + p.teams.map((t) => t.id + (t.mine ? '*' : '') + t.players.join('.')).join('|')).join('~');
     const p = settings.params;
-    return hash([body, JSON.stringify(settings.pPlay), JSON.stringify(fmt === 'dk' ? settings.mean : [settings.mean, settings.meanUD]), JSON.stringify(fmt === 'dk' ? simSettings.actual : simSettings.actualUD), p.portN, p.corrScale, p.volScale, U.meta.builtAt || U.meta.built, projImport ? projImport.at : 0, liveSig, 'e5'].join('#'));
+    return hash([body, JSON.stringify(settings.pPlay), JSON.stringify(fmt === 'dk' ? settings.mean : [settings.mean, settings.meanUD]), JSON.stringify(fmt === 'dk' ? simSettings.actual : simSettings.actualUD), p.portN, p.corrScale, p.volScale, U.meta.builtAt || U.meta.built, projImport ? projImport.at : 0, liveSig, 'e6'].join('#'));
   };
   const settingsKey = JSON.stringify([settings.pPlay, settings.mean, settings.meanUD, simSettings.actual, simSettings.actualUD, settings.params.portN, settings.params.corrScale, settings.params.volScale, projImport ? projImport.at : 0, liveSig]);
   useEffect(() => {
@@ -348,7 +359,7 @@ export default function App() {
         setPortStatus((s) => ({ ...s, [fmt]: { running: true, progress: 0.001 } }));
         const data = buildPodsData(pods, fmt, simSettings, { groupByContest: true });
         const stamp = { rec: liveSig, fin: Object.keys(liveMaps.dk).length, ip: liveGame ? liveGame.inPlay : 0 };   // the live state these odds were computed from
-        const job = startSim(data, engineSettings(fmt, simSettings, { n: settings.params.portN, light: true }), (pr) => setPortStatus((s) => ({ ...s, [fmt]: { running: true, progress: pr } })));
+        const job = startSim(data, engineSettings(fmt, simSettings, { n: portSims(pods, settings.params.portN), light: true }), (pr) => setPortStatus((s) => ({ ...s, [fmt]: { running: true, progress: pr } })));
         portJobs.current[fmt] = job;
         job.promise.then((result) => {
           if (portJobs.current[fmt] !== job) return;
@@ -372,7 +383,7 @@ export default function App() {
       seenAt.current[fmt] = p.at;
       const keys = [], probs = [];
       let i = 0;
-      podsByFmt[fmt].forEach((pod) => pod.teams.forEach((t) => { const tr = p.result.teams[i++]; if (tr) { keys.push(pod.key + '|' + t.id); probs.push(tr.pAdv); } }));
+      podsByFmt[fmt].forEach((pod) => pod.teams.forEach((t) => { const tr = p.result.teams[i++]; if (tr) { keys.push(pod.key + '|' + t.id); probs.push(tr.ev); } }));
       if (keys.length !== p.result.teams.length) return;   // pods changed since this run started
       const h2 = recordSnapshot(h, fmt, keys, probs, { t: p.at, rec: p.rec, fin: p.fin || 0, ip: p.ip || 0 });
       if (h2 !== h) { h = h2; changed = true; }
@@ -407,10 +418,10 @@ export default function App() {
       cpBusy.current = true;
       const bset = { ...settings, actual: fmt === 'dk' ? cp.pins.dk : {}, actualUD: fmt === 'ud' ? cp.pins.ud : {}, projImport: impView(projImport), liveEntries: null };
       const data = buildPodsData(pods, fmt, bset, { groupByContest: true });
-      startSim(data, engineSettings(fmt, bset, { n: settings.params.portN, light: true }), () => {}).promise.then((result) => {
+      startSim(data, engineSettings(fmt, bset, { n: portSims(pods, settings.params.portN), light: true }), () => {}).promise.then((result) => {
         const keys = [], probs = [];
         let i = 0;
-        pods.forEach((pod) => pod.teams.forEach((t) => { const tr = result.teams[i++]; if (tr) { keys.push(pod.key + '|' + t.id); probs.push(tr.pAdv); } }));
+        pods.forEach((pod) => pod.teams.forEach((t) => { const tr = result.teams[i++]; if (tr) { keys.push(pod.key + '|' + t.id); probs.push(tr.ev); } }));
         const h2 = insertReading(histRef.current, fmt, keys, probs, { t: cp.t, rec: cp.rec, fin: cp.fin, ip: 0 });
         if (h2 !== histRef.current) { histRef.current = h2; setHist(h2); const kept = saveHistory(h2); if (kept && kept !== h2) { histRef.current = kept; setHist(kept); } }
       }).catch(() => { cpTried.current[fmt + cp.rec] = null; }).finally(() => { cpBusy.current = false; setCpTick((x) => x + 1); });
@@ -418,13 +429,16 @@ export default function App() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [axis, port, cps, cpTick]);
+  const setPayouts = (key, text) => { setPayEdits((o) => { const q = { ...o }; if (text === null) delete q[key]; else q[key] = text; return q; });
+    // readings taken with the old payouts no longer compare: start over
+    const e = emptyHistory(U.meta.season, U.meta.week); histRef.current = e; setHist(e); saveHistory(e); cpTried.current = {}; setPort({}); };
   const clearHistory = () => { const e = emptyHistory(U.meta.season, U.meta.week); histRef.current = e; setHist(e); saveHistory(e); seenAt.current = { dk: null, ud: null }; cpTried.current = {}; setPort((p) => ({ ...p })); };
 
   // ------------------------------------------------------------------ single-pod run for the selected team
   const selKey = selEntry ? selEntry.pod.key + '|' + selEntry.team.id : null;
   const podData = useMemo(() => (selEntry ? buildPodsData([selEntry.pod], selEntry.format, simSettings, { selected: selEntry.team.id }) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [selKey, JSON.stringify(settings.pPlay), store.pods, dataVer, projImport, liveSig]);
+    [selKey, JSON.stringify(settings.pPlay), pods, dataVer, projImport, liveSig]);
   const viewData = useMemo(() => (podData ? { ...podData, teams: podData.pods[0].teams } : null), [podData]);
   const slots = useMemo(() => (viewData ? teamSlots(viewData.teams) : {}), [viewData]);
   const modified = !isDefault(settings) || !!impView(projImport);   // an uploaded projections file counts as a change vs. the built-in data
@@ -435,7 +449,7 @@ export default function App() {
     const t = setTimeout(() => {
       if (podJob.current) podJob.current.cancel();
       setPodProgress(0.001); setError(null);
-      const j = startSim(podData, engineSettings(selEntry.format, simSettings, { n: settings.params.n }), setPodProgress);
+      const j = startSim(podData, engineSettings(selEntry.format, simSettings, { n: podSims(selEntry.pod.size, settings.params.n) }), setPodProgress);
       podJob.current = j;
       j.promise.then((r) => { if (podJob.current === j) { setPodRun({ key: selKey, result: r }); setPodProgress(1); } })
         .catch((e) => { if (podJob.current === j && e.message !== 'cancelled') { setError(e.message); setPodProgress(0); } });
@@ -448,7 +462,7 @@ export default function App() {
     if (!podData || !modified || !podRun) { return undefined; }
     const t = setTimeout(() => {
       if (baseJob.current) baseJob.current.cancel();
-      const j = startSim(buildPodsData([selEntry.pod], selEntry.format, DEFAULT_SETTINGS, { selected: selEntry.team.id }), engineSettings(selEntry.format, { ...DEFAULT_SETTINGS }, { n: 30000 }));
+      const j = startSim(buildPodsData([selEntry.pod], selEntry.format, DEFAULT_SETTINGS, { selected: selEntry.team.id }), engineSettings(selEntry.format, { ...DEFAULT_SETTINGS }, { n: podSims(selEntry.pod.size, 30000) }));
       baseJob.current = j;
       j.promise.then((r) => { if (baseJob.current === j) setBaseRun({ key: selKey, result: r }); }).catch(() => {});
     }, 1200);
@@ -475,13 +489,13 @@ export default function App() {
   }, [exposure, dataVer, projImport]);
 
   // ------------------------------------------------------------------ picker
-  const advMap = useMemo(() => {
+  const evMap = useMemo(() => {
     const m = new Map();
     ['dk', 'ud'].forEach((fmt) => {
       const r = port[fmt] && port[fmt].result;
       if (!r) return;
       let i = 0;
-      podsByFmt[fmt].forEach((p) => p.teams.forEach((t) => { const tr = r.teams[i++]; if (tr && tr.name !== undefined) m.set(p.key + '|' + t.id, tr.pAdv); }));
+      podsByFmt[fmt].forEach((p) => p.teams.forEach((t) => { const tr = r.teams[i++]; if (tr && tr.name !== undefined) m.set(p.key + '|' + t.id, { ev: tr.ev, med: tr.medPay, base: tr.evBase }); }));
     });
     return m;
   }, [port, podsByFmt]);
@@ -500,13 +514,13 @@ export default function App() {
     <div className="app">
       <div className="topbar">
         <div>
-          <h1>Best Ball Pod Simulator · NFL Week {U.meta.week}, {U.meta.season}</h1>
-          <div className="sub">{nMine ? `${nMine} of your teams · ${store.pods.length} pods · ${formatsPresent.map((f) => FORMATS[f].name).join(' + ')}` : 'Upload your DraftKings / Underdog pod CSVs to begin'} · <DataStamp dataMsg={dataMsg} onRefresh={() => refreshData(true)} /></div>
+          <h1>Best Ball Simulator · NFL Week {U.meta.week}, {U.meta.season}</h1>
+          <div className="sub">{nMine ? `${nMine} of your teams · ${store.pods.length} contests · ${formatsPresent.map((f) => FORMATS[f].name).join(' + ')}` : 'Upload your DraftKings / Underdog contest CSVs to begin'} · <DataStamp dataMsg={dataMsg} onRefresh={() => refreshData(true)} /></div>
           <LiveStamp live={live} msg={liveMsg} onCheck={() => runLive(true)} snap={liveGame} cfg={liveCfg} />
         </div>
         <div className="status">
           {modified && <span className="pill flag">custom inputs</span>}
-          {podRunning ? (<><span>Simulating pod…</span><div className="progress"><div style={{ width: `${podProgress * 100}%` }} /></div></>)
+          {podRunning ? (<><span>Simulating contest…</span><div className="progress"><div style={{ width: `${podProgress * 100}%` }} /></div></>)
             : running ? (<><span>Simulating portfolio…</span><div className="progress"><div style={{ width: `${Math.max(...Object.values(portStatus).map((s) => (s && s.running ? s.progress : 0))) * 100}%` }} /></div></>)
               : result ? <span>{result.N.toLocaleString()} sims{result.pinnedCount ? ` · ${result.pinnedCount} player score${result.pinnedCount === 1 ? '' : 's'} locked` : ''}</span> : null}
         </div>
@@ -524,18 +538,18 @@ export default function App() {
             <select value={selKey} onChange={(e) => { const [pk, tid] = e.target.value.split('|'); selectTeam(pk, tid); }}>
               {groupedOptions.map(([contest, list]) => (
                 <optgroup key={contest} label={contest}>
-                  {list.map((x) => { const v = advMap.get(x.pod.key + '|' + x.team.id); return <option key={x.team.id} value={x.pod.key + '|' + x.team.id}>pod {x.pod.podNo}{x.of > 1 ? ` · team ${x.nth} of ${x.of}` : ''} · {x.pod.size} teams, {x.pod.k === 1 ? 'winner' : `top ${x.pod.k}`} advance{x.pod.lineup === 'sf' ? ' · superflex' : ''}{v !== undefined ? ` · ${pct(v, 0)}` : ''}</option>; })}
+                  {list.map((x) => { const v = evMap.get(x.pod.key + '|' + x.team.id); return <option key={x.team.id} value={x.pod.key + '|' + x.team.id}>{x.of > 1 ? `team ${x.nth} of ${x.of}` : 'your team'} · field of {x.pod.size}{x.pod.lineup === 'sf' ? ' · superflex' : ''}{v !== undefined ? ` · EV ${money(v.ev)}` : ''}</option>; })}
                 </optgroup>
               ))}
             </select>
           </label>
-          <span className="tiny">{selEntry.pod.contestShort} · pod {selEntry.pod.podNo}</span>
+          <span className="tiny">{selEntry.pod.contestShort}</span>
         </div>
       )}
 
       {tab === 'portfolio' && (
         <Portfolio store={{ files }} onFiles={onFiles} removeFile={removeFile} setUsername={setUsername} uploading={uploading} uploadError={uploadError} uploadNote={uploadNote}
-          fmt={fmtView} setFmt={setFmt} formatsPresent={formatsPresent} port={port[fmtView]} status={portStatus[fmtView]} entries={podsByFmt[fmtView]} selectTeam={selectTeam} goTo={setTab} />
+          fmt={fmtView} setFmt={setFmt} formatsPresent={formatsPresent} port={port[fmtView]} status={portStatus[fmtView]} entries={podsByFmt[fmtView]} setPayouts={setPayouts} selectTeam={selectTeam} goTo={setTab} />
       )}
       {tab === 'board' && (
         <LiveBoard podsByFmt={podsByFmt} port={port} status={portStatus} simSettings={simSettings} live={live} liveGame={liveGame} hist={hist} axis={axis}
@@ -545,19 +559,19 @@ export default function App() {
         store.pods.length
           ? <Needs items={needs.items} status={needs.status} refresh={needs.refresh} cfg={needsCfg} setCfg={setNeedsCfg} live={live} active={needsActive}
               selectTeam={selectTeam} goTo={setTab} formatsPresent={formatsPresent} />
-          : <div className="card">Upload a DraftKings or Underdog pods CSV on the <a href="#" onClick={(e) => { e.preventDefault(); setTab('portfolio'); }}>Portfolio</a> tab first.</div>
+          : <div className="card">Upload a DraftKings or Underdog contest CSV on the <a href="#" onClick={(e) => { e.preventDefault(); setTab('portfolio'); }}>Portfolio</a> tab first.</div>
       )}
       {tab === 'pleverage' && (
         <PortfolioLeverage ports={port} status={portStatus} podsByFmt={podsByFmt} formatsPresent={formatsPresent} goTo={setTab} />
       )}
       {tab === 'search' && (
         store.pods.length
-          ? <PlayerSearch pods={store.pods} advMap={advMap} status={portStatus} live={!!(liveCfg.on && liveGame && liveGame.inPlay > 0)} selectTeam={selectTeam} goTo={setTab} state={search} setState={setSearch} />
-          : <div className="card">Upload a DraftKings or Underdog pods CSV on the <a href="#" onClick={(e) => { e.preventDefault(); setTab('portfolio'); }}>Portfolio</a> tab first.</div>
+          ? <PlayerSearch pods={pods} evMap={evMap} status={portStatus} live={!!(liveCfg.on && liveGame && liveGame.inPlay > 0)} selectTeam={selectTeam} goTo={setTab} state={search} setState={setSearch} />
+          : <div className="card">Upload a DraftKings or Underdog contest CSV on the <a href="#" onClick={(e) => { e.preventDefault(); setTab('portfolio'); }}>Portfolio</a> tab first.</div>
       )}
       {tab === 'nearmiss' && <NearMiss nm={nearMiss} simSettings={simSettings} podsByFmt={podsByFmt} port={port} ui={missUi} setUi={setMissUi} />}
-      {POD_TABS.has(tab) && needsData && <div className="card">Upload a DraftKings or Underdog pods CSV on the <a href="#" onClick={(e) => { e.preventDefault(); setTab('portfolio'); }}>Portfolio</a> tab first.</div>}
-      {POD_TABS.has(tab) && !needsData && !result && !error && <div className="card">Simulating this pod…</div>}
+      {POD_TABS.has(tab) && needsData && <div className="card">Upload a DraftKings or Underdog contest CSV on the <a href="#" onClick={(e) => { e.preventDefault(); setTab('portfolio'); }}>Portfolio</a> tab first.</div>}
+      {POD_TABS.has(tab) && !needsData && !result && !error && <div className="card">Simulating this contest…</div>}
       {result && viewData && tab === 'pod' && (
         <div className="seg subtabs" role="tablist" aria-label="Pod views">
           {SUBS.map(([k, l]) => <button key={k} role="tab" aria-pressed={sub === k} onClick={() => setSub(k)}>{l}</button>)}

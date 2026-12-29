@@ -1,12 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { useWidth } from './charts.jsx';
 import { etDay, etTime, etLabel } from '../lab/timeAxis.js';
-import { pct } from '../util.js';
+import { money, moneyK, niceMoneyTicks } from '../util.js';
 
 // Lines over the week on the game-time axis (see lab/timeAxis.js): idle stretches between games are squeezed into thin breaks,
 // each game window is labelled with its start and end, and the faint ticks inside a window are the later kickoffs.
 //   series = [{ id, name, color, width?, opacity?, points: [{ t, p }] }]
-export default function OddsChart({ axis, series, yMax = 1, yTicks = [0, 0.25, 0.5, 0.75, 1], fmtTick = (v) => pct(v, 0), fmtTip = (v) => pct(v, 1), baseline = null, active = null, label, height = 270 }) {
+export default function OddsChart({ axis, series, yMax = 1, yTicks = niceMoneyTicks(yMax), fmtTick = moneyK, fmtTip = money, baseline = null, active = null, label, height = 270 }) {
   const [ref, w] = useWidth();
   const [hover, setHover] = useState(null);
   const h = height, m = { l: 42, r: 14, t: 14, b: 46 };
@@ -113,13 +113,14 @@ export default function OddsChart({ axis, series, yMax = 1, yTicks = [0, 0.25, 0
 export function Spark({ axis, points, width = 120, height = 28, color = 'var(--accent)' }) {
   if (!points || points.length < 2) return <span className="tiny">–</span>;
   const lo0 = Math.min(...points.map((p) => p.p)), hi0 = Math.max(...points.map((p) => p.p));
-  let lo = Math.max(0, lo0 - 0.04), hi = Math.min(1, hi0 + 0.04);
-  if (hi - lo < 0.2) { const c = (hi + lo) / 2; lo = Math.max(0, c - 0.1); hi = Math.min(1, lo + 0.2); lo = Math.max(0, hi - 0.2); }
+  // at least a 20% swing fills the box, so tiny wobbles stay visibly tiny
+  const c = (lo0 + hi0) / 2, half = Math.max((hi0 - lo0) * 0.6, c * 0.1, 0.01);
+  const lo = c - half, hi = c + half;
   const x = (t) => 2 + (axis.xOf(t) / axis.total) * (width - 4);
   const y = (v) => 3 + (1 - (v - lo) / (hi - lo)) * (height - 6);
   const last = points[points.length - 1];
   return (
-    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`Advance chance ${pct(points[0].p, 0)} to ${pct(last.p, 0)}`} style={{ display: 'block' }}>
+    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`EV ${money(points[0].p)} to ${money(last.p)}`} style={{ display: 'block' }}>
       <path d={points.map((p, i) => `${i ? 'L' : 'M'}${x(p.t).toFixed(1)},${y(p.p).toFixed(1)}`).join('')} fill="none" stroke={color} strokeWidth="1.75" strokeLinejoin="round" />
       <circle cx={x(last.t)} cy={y(last.p)} r="2.75" fill={color} stroke="var(--surface-1)" strokeWidth="1.5" />
     </svg>

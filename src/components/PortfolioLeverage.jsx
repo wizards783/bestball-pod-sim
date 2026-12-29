@@ -1,10 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { FORMATS, U, getPlayer } from '../lab/labData.js';
-import { num } from '../util.js';
+import { money, moneyD } from '../util.js';
 
-const tm = (x, d = 2) => (x === null || x === undefined ? '–' : (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(d));
+const tm = moneyD;
 
-// Portfolio-wide rooting guide: for each player, how many MORE of your teams advance (on average, across every pod
+// Portfolio-wide rooting guide: for each player, how many more DOLLARS your teams win (on average, across every contest
 // at once) when he booms than when he busts. Teams of yours that share a player move together, so a player on many of
 // your teams is a big swing, and a rival's star can be a big "root against". DraftKings and Underdog are simulated
 // separately (different scoring), but the swing is additive, so "Both" is simply the sum of the two.
@@ -38,7 +38,7 @@ function formatRows(port, pods, gameByTeam) {
       avail: a0 !== null && pPlay !== null && c0 > 0.02 ? pPlay - a0 : null, a0, pPlay,
     });
   });
-  return { rows, nMine, exp: pf.exp, baseline: pf.baseline };
+  return { rows, nMine, exp: pf.ev, baseline: pf.evBase };
 }
 
 export default function PortfolioLeverage({ ports, status, podsByFmt, formatsPresent, goTo }) {
@@ -74,14 +74,14 @@ export default function PortfolioLeverage({ ports, status, podsByFmt, formatsPre
   const exp = ready.reduce((s, f) => s + per[f].exp, 0), baseline = ready.reduce((s, f) => s + per[f].baseline, 0);
 
   if (!ready.length) {
-    return <div className="card">{Object.values(status || {}).some((x) => x && x.running) ? 'Simulating your portfolio…' : <>Upload your pods CSV on the <a href="#" onClick={(e) => { e.preventDefault(); goTo('portfolio'); }}>Portfolio</a> tab to see portfolio-wide rooting interests.</>}</div>;
+    return <div className="card">{Object.values(status || {}).some((x) => x && x.running) ? 'Simulating your portfolio…' : <>Upload your contest CSV on the <a href="#" onClick={(e) => { e.preventDefault(); goTo('portfolio'); }}>Portfolio</a> tab to see portfolio-wide rooting interests.</>}</div>;
   }
 
   const live = rows.filter((r) => r.eff !== null && r.pOut < 0.95);   // players who are ruled out have nothing to root on
   const pass = (r) => (scope === 'mine' ? r.ex.mine > 0 : scope === 'rivals' ? r.ex.mine === 0 : true);
   const forList = live.filter(pass).filter((r) => r.eff > 0).sort((a, b) => b.eff - a.eff).slice(0, limit);
   const againstList = live.filter(pass).filter((r) => r.eff < 0).sort((a, b) => a.eff - b.eff).slice(0, limit);
-  const maxAbs = Math.max(0.001, ...forList.map((r) => Math.abs(r.eff)), ...againstList.map((r) => Math.abs(r.eff)));
+  const maxAbs = Math.max(0.01, ...forList.map((r) => Math.abs(r.eff)), ...againstList.map((r) => Math.abs(r.eff)));
   const avail = rows.filter((r) => r.avail !== null && r.pOut > 0.03 && r.pOut < 0.97 && r.ex.mine > 0).sort((a, b) => Math.abs(b.avail) - Math.abs(a.avail)).slice(0, 12);
 
   // games ranked by how much of your portfolio rides on them (weighted by the chance the player is active)
@@ -116,7 +116,7 @@ export default function PortfolioLeverage({ ports, status, podsByFmt, formatsPre
                 <div className="l1"><span className={'pill pos-' + r.pos}>{r.pos}</span>{r.name}</div>
                 <div className="l2">{r.team} {r.g ? `${r.home ? 'vs' : '@'} ${r.opp} · ${r.g.day} ${r.g.time.replace(' ET', '')}` : ''}{r.pOut > 0.02 ? ` · ${Math.round(r.pOut * 100)}% out` : ''}{r.ex.rivals ? ` · ${r.ex.rivals} rival${r.ex.rivals === 1 ? '' : 's'}` : ''}{r.parts.length > 1 ? ` · ${r.parts.map((x) => `${x.fmt === 'dk' ? 'DK' : 'UD'} ${tm(x.eff)}`).join(' / ')}` : ''}</div>
               </div>
-              <div className="dv" role="img" aria-label={`${r.name}: ${tm(r.eff)} of your teams advance when he booms instead of busts`}>
+              <div className="dv" role="img" aria-label={`${r.name}: ${tm(r.eff)} of expected payout when he booms instead of busts`}>
                 <div className="mid" />
                 {r.eff >= 0 ? <div className="b pos" style={{ left: '50%', width: `${w}%` }} /> : <div className="b neg" style={{ right: '50%', width: `${w}%` }} />}
               </div>
@@ -142,15 +142,15 @@ export default function PortfolioLeverage({ ports, status, podsByFmt, formatsPre
 
       {waiting.length > 0 && <div className="note">Still simulating {waiting.map((f) => FORMATS[f].name).join(' and ')}; the numbers below cover {ready.map((f) => FORMATS[f].name).join(' and ')} only.</div>}
       <div className="kpis">
-        <div className="kpi"><div className="l">Your teams</div><div className="v">{nMine}</div><div className="d">{ready.map((f) => `${per[f].nMine} ${FORMATS[f].name}`).join(' + ')}, all pods at once</div></div>
-        <div className="kpi"><div className="l">Expected to advance</div><div className="v">{num(exp, 2)}</div><div className="d">baseline {num(baseline, 2)}</div></div>
+        <div className="kpi"><div className="l">Your teams</div><div className="v">{nMine}</div><div className="d">{ready.map((f) => `${per[f].nMine} ${FORMATS[f].name}`).join(' + ')}, all contests at once</div></div>
+        <div className="kpi"><div className="l">Expected payout (EV)</div><div className="v">{money(exp)}</div><div className="d">equal share {money(baseline)}</div></div>
       </div>
 
       <div className="two-col">
         {renderList({ title: 'Root for', sign: 1, list: forList,
-          cap: <>Swing = the expected number of <b>your teams that advance</b> when the player has a boom game (top third of his own outcomes) minus when he busts (bottom third), across every pod of the site(s) selected at once, scaled by his chance of playing (a player who is 75% likely to sit counts a quarter as much). A player on several of your teams counts for each of them, and a rival's player who drags down your opponents shows up here too.</> })}
+          cap: <>Swing = your teams' combined <b>expected payout</b> when the player has a boom game (top third of his own outcomes) minus when he busts (bottom third), across every contest of the site(s) selected at once, scaled by his chance of playing (a player who is 75% likely to sit counts a quarter as much). A player on several of your teams counts for each of them, and a rival's player who drags down your opponents shows up here too.</> })}
         {renderList({ title: 'Root against', sign: -1, list: againstList,
-          cap: <>Players whose big games cost your portfolio the most, nearly always because they sit on the rosters of the rivals you are chasing. "On yours" is how many of your teams have him. A player you own can still land here when he is on more rival rosters in your pods than on yours.</> })}
+          cap: <>Players whose big games cost your portfolio the most, nearly always because they sit on the rosters of the rivals you are chasing. "On yours" is how many of your teams have him. A player you own can still land here when he is on more rival rosters in your contests than on yours.</> })}
       </div>
 
       <div className="card">
@@ -162,7 +162,7 @@ export default function PortfolioLeverage({ ports, status, podsByFmt, formatsPre
             {games.map((v) => (
               <tr key={v.g.away + v.g.home}>
                 <td style={{ whiteSpace: 'nowrap' }}><b>{v.g.away}</b> @ <b>{v.g.home}</b> <span className="tiny">{v.g.day} {v.g.time.replace(' ET', '')}</span></td>
-                <td className="num"><b>{num(v.stake, 2)}</b></td>
+                <td className="num"><b>{money(v.stake)}</b></td>
                 <td>{v.up.map((p) => `${p.name} (${tm(p.eff)})`).join(', ') || '–'}</td>
                 <td>{v.down.map((p) => `${p.name} (${tm(p.eff)})`).join(', ') || '–'}</td>
               </tr>
@@ -174,16 +174,16 @@ export default function PortfolioLeverage({ ports, status, podsByFmt, formatsPre
 
       <div className="card">
         <h2>Availability swings</h2>
-        <div className="cap">Players on your teams whose inactive/active status moves your portfolio the most, in expected teams advancing. Every player is 100% or 0% to play by default, so this is empty unless you set a Plays % between 0 and 100 on the Inputs tab.</div>
+        <div className="cap">Players on your teams whose inactive/active status moves your portfolio the most, in expected dollars. Every player is 100% or 0% to play by default, so this is empty unless you set a Plays % between 0 and 100 on the Inputs tab.</div>
         <table className="tbl">
-          <thead><tr><th>Player</th><th className="num">On yours</th><th className="num">Plays</th><th className="num">Teams if sits</th><th className="num">Teams if plays</th><th className="num">Swing</th></tr></thead>
+          <thead><tr><th>Player</th><th className="num">On yours</th><th className="num">Plays</th><th className="num">EV if sits</th><th className="num">EV if plays</th><th className="num">Swing</th></tr></thead>
           <tbody>
             {avail.map((r) => (
               <tr key={r.id}>
                 <td><span className={'pill pos-' + r.pos}>{r.pos}</span> <b>{r.name}</b> <span className="tiny">{r.team}</span></td>
                 <td className="num">{r.ex.mine} of {nMine}</td>
                 <td className="num">{Math.round((1 - r.pOut) * 100)}%</td>
-                <td className="num">{num(r.a0, 2)}</td><td className="num">{num(r.pPlay, 2)}</td>
+                <td className="num">{money(r.a0)}</td><td className="num">{money(r.pPlay)}</td>
                 <td className={'num ' + (r.avail >= 0 ? 'pos' : 'neg')}><b>{tm(r.avail)}</b></td>
               </tr>
             ))}

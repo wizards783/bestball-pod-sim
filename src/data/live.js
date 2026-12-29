@@ -7,7 +7,9 @@
 import { U } from '../lab/labData.js';
 
 // NOTE: site.web.api.espn.com, not site.api.espn.com: the latter rejects browser (cross-origin) requests, this host allows them.
-export const ESPN = 'https://site.web.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard';
+export const ESPN = 'https://site.web.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard'
+  // ask for this app's own week: without it ESPN returns the current week, which stays on the last one until midweek
+  + `?seasontype=2&week=${U.meta.week}&dates=${U.meta.season}`;
 export const sleeperStats = (season, week) => `https://api.sleeper.com/stats/nfl/${season}/${week}?season_type=regular&position[]=QB&position[]=RB&position[]=WR&position[]=TE&order_by=pts_ppr`;
 export const TEAM_FIX = { WSH: 'WAS', JAC: 'JAX', LA: 'LAR' };
 

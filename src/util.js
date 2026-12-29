@@ -57,3 +57,27 @@ export function smooth(arr) {
   }
   return out;
 }
+
+// ---------------------------------------------------------------- dollars
+// $12.34 under $100, whole dollars above
+export const money = (x) => {
+  if (x === null || x === undefined || Number.isNaN(x)) return '–';
+  const a = Math.abs(x), whole = a >= 99.995 || Math.abs(a - Math.round(a)) < 0.005;
+  return (x < 0 ? '−' : '') + '$' + a.toLocaleString('en-US', whole ? { maximumFractionDigits: 0 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+};
+export const moneyD = (x) => (x === null || x === undefined ? '–' : (x >= 0 ? '+' : '') + money(x));   // signed change
+export const moneyK = (x) => { const f = (v) => String(Number(v.toPrecision(3))); return x >= 1e6 ? `$${f(x / 1e6)}M` : x >= 1000 ? `$${f(x / 1000)}K` : `$${f(x)}`; };   // axis labels
+export const placeRange = (t) => (t.from === t.to ? ordinal(t.from) : `${ordinal(t.from)}–${ordinal(t.to)}`);
+// Teams worth showing when a field is too big to list: the best by EV plus yours, always including the flagged one.
+export function topTeams(teams, limit, value = (t) => t.ev) {
+  if (teams.length <= limit) return teams;
+  const top = new Set([...teams].sort((a, b) => value(b) - value(a)).slice(0, limit));
+  return teams.filter((t) => top.has(t) || t.isMe || t.mine);
+}
+export const BIG_FIELD = 24;
+export function niceMoneyTicks(max) {
+  if (!(max > 0)) return [0];
+  const raw = max / 5, p = 10 ** Math.floor(Math.log10(raw)), step = p * [1, 2, 5, 10].find((m) => m * p >= raw * 0.999);
+  const out = []; for (let v = 0; v <= max * 1.0001; v += step) out.push(v);
+  return out;
+}

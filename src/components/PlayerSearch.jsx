@@ -1,10 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { FORMATS, getPlayer, norm } from '../lab/labData.js';
-import { pct } from '../util.js';
+import { money, moneyD } from '../util.js';
 
-// Find every team (yours, or everyone's in your pods) that holds one or more players, with its pod and live advance odds.
-// Click a row to open that pod. Odds come from the portfolio simulation, so they refresh with the in-game projections.
-export default function PlayerSearch({ pods, advMap, status, live, selectTeam, goTo, state, setState }) {
+// Find every team (yours, or everyone's in your pods) that holds one or more players, with its contest and live expected payout.
+// Click a row to open that contest. EVs come from the portfolio simulation, so they refresh with the in-game projections.
+export default function PlayerSearch({ pods, evMap, status, live, selectTeam, goTo, state, setState }) {
   // the search lives in App, so it survives opening a pod and coming back
   const { picked, mode, scope, fmtF, sort } = state;
   const setPicked = (f) => setState((s) => ({ ...s, picked: typeof f === 'function' ? f(s.picked) : f }));
@@ -50,22 +50,22 @@ export default function PlayerSearch({ pods, advMap, status, live, selectTeam, g
         if (scope === 'mine' && !t.mine) return;
         const has = picked.filter((id) => t.players.includes(id));
         if (mode === 'all' ? has.length !== picked.length : !has.length) return;
-        const adv = advMap.get(pod.key + '|' + t.id);
-        out.push({ pod, team: t, has, adv: adv === undefined ? null : adv, base: Math.min(1, pod.k / pod.size), label: t.mine ? `You${mineN > 1 ? ` (team ${mi} of ${mineN})` : ''}` : t.user });
+        const v = evMap.get(pod.key + '|' + t.id);
+        out.push({ pod, team: t, has, ev: v ? v.ev : null, med: v ? v.med : null, base: v ? v.base : 0, label: t.mine ? `You${mineN > 1 ? ` (team ${mi} of ${mineN})` : ''}` : t.user });
       });
     });
-    const val = (r) => (sort.key === 'adv' ? (r.adv === null ? -1 : r.adv) : sort.key === 'contest' ? r.pod.contestShort : sort.key === 'edge' ? (r.adv === null ? -9 : r.adv - r.base) : r.label);
+    const val = (r) => (sort.key === 'ev' || sort.key === 'med' ? (r[sort.key] === null ? -1 : r[sort.key]) : sort.key === 'contest' ? r.pod.contestShort : sort.key === 'edge' ? (r.ev === null ? -1e12 : r.ev - r.base) : r.label);
     return out.sort((a, b) => { const x = val(a), y = val(b); return (typeof x === 'string' ? x.localeCompare(y) : x - y) * sort.dir || a.pod.contestShort.localeCompare(b.pod.contestShort); });
-  }, [picked, pods, advMap, scope, mode, fmtF, sort]);
+  }, [picked, pods, evMap, scope, mode, fmtF, sort]);
 
   const th = (key, label, cls = '') => (
-    <th className={'sortable ' + cls} onClick={() => setSort((s) => ({ key, dir: s.key === key ? -s.dir : (key === 'adv' || key === 'edge' ? -1 : 1) }))}
+    <th className={'sortable ' + cls} onClick={() => setSort((s) => ({ key, dir: s.key === key ? -s.dir : (['ev', 'med', 'edge'].includes(key) ? -1 : 1) }))}
       aria-sort={sort.key === key ? (sort.dir < 0 ? 'descending' : 'ascending') : 'none'}>{label}{sort.key === key ? (sort.dir < 0 ? ' ↓' : ' ↑') : ''}</th>
   );
-  const known = rows.filter((r) => r.adv !== null);
-  const expAdv = known.reduce((s, r) => s + r.adv, 0);
+  const known = rows.filter((r) => r.ev !== null);
+  const evSum = known.reduce((s, r) => s + r.ev, 0);
   const open_ = (r) => {
-    // a rival's row opens the pod through your own team in it
+    // a rival's row opens the contest through your own team in it
     const mineT = r.team.mine ? r.team : r.pod.teams.find((t) => t.mine);
     if (mineT) { selectTeam(r.pod.key, mineT.id); goTo('overview'); }
   };
@@ -76,8 +76,8 @@ export default function PlayerSearch({ pods, advMap, status, live, selectTeam, g
       <div className="card">
         <h2>Find teams by player</h2>
         <div className="cap">
-          Add one or more players to see every team that holds them, with its contest, pod and <b>advance odds</b>. The odds come from the portfolio simulation, so while games are in progress they update with the in-game projections.
-          Click a row to open that pod.
+          Add one or more players to see every team that holds them, with its contest and <b>expected payout</b>. The numbers come from the portfolio simulation, so while games are in progress they update with the in-game projections.
+          Click a row to open that contest.
         </div>
         <div className="controls" style={{ alignItems: 'flex-start' }}>
           <div className="combo" style={{ minWidth: 280, flex: '0 1 340px' }}>
@@ -103,7 +103,7 @@ export default function PlayerSearch({ pods, advMap, status, live, selectTeam, g
             )}
           </div>
           <div className="seg" role="group" aria-label="Match mode" title="Teams that hold every player you added, or any one of them">{[['all', 'Has all'], ['any', 'Has any']].map(([k, l]) => <button key={k} aria-pressed={mode === k} onClick={() => setMode(k)}>{l}</button>)}</div>
-          <div className="seg" role="group" aria-label="Teams to search" title="Only your teams, or every team in your pods (rivals included)">{[['mine', 'My teams'], ['everyone', 'Everyone in my pods']].map(([k, l]) => <button key={k} aria-pressed={scope === k} onClick={() => setScope(k)}>{l}</button>)}</div>
+          <div className="seg" role="group" aria-label="Teams to search" title="Only your teams, or every team in your contests (rivals included)">{[['mine', 'My teams'], ['everyone', 'Everyone in my contests']].map(([k, l]) => <button key={k} aria-pressed={scope === k} onClick={() => setScope(k)}>{l}</button>)}</div>
           {formatsPresent.length > 1 && <div className="seg" role="group" aria-label="Format">{[['all', 'Both sites'], ...formatsPresent.map((f) => [f, FORMATS[f].name])].map(([k, l]) => <button key={k} aria-pressed={fmtF === k} onClick={() => setFmtF(k)}>{l}</button>)}</div>}
         </div>
         {picked.length > 0 && (
@@ -119,27 +119,26 @@ export default function PlayerSearch({ pods, advMap, status, live, selectTeam, g
           <h2>{rows.length} team{rows.length === 1 ? '' : 's'}{picked.length > 1 ? (mode === 'all' ? ' with all of these players' : ' with any of these players') : ' with this player'}</h2>
           {rows.length > 0 && (
             <div className="chips">
-              <span className="chip">Expected to advance: <b>{expAdv.toFixed(2)}</b> of {known.length}{known.length < rows.length ? ` (${rows.length - known.length} still simulating)` : ''}</span>
-              <span className="chip">Baseline: <b>{rows.reduce((s, r) => s + r.base, 0).toFixed(2)}</b></span>
-              {live && <span className="chip"><span className="pill flag">LIVE</span> odds update with each in-game refresh</span>}
+              <span className="chip">Combined EV: <b>{money(evSum)}</b> from {known.length} team{known.length === 1 ? '' : 's'}{known.length < rows.length ? ` (${rows.length - known.length} still simulating)` : ''}</span>
+              <span className="chip">Equal share: <b>{money(rows.reduce((s, r) => s + r.base, 0))}</b></span>
+              {live && <span className="chip"><span className="pill flag">LIVE</span> EVs update with each in-game refresh</span>}
               {running && <span className="chip">re-simulating…</span>}
             </div>
           )}
           {rows.length === 0 ? (
-            <div className="tiny" style={{ marginTop: 8 }}>No {scope === 'mine' ? 'team of yours' : 'team in your pods'} holds {picked.length > 1 && mode === 'all' ? 'all of those players together' : 'that player'}.{picked.length > 1 && mode === 'all' ? ' Try “Has any”.' : ''}</div>
+            <div className="tiny" style={{ marginTop: 8 }}>No {scope === 'mine' ? 'team of yours' : 'team in your contests'} holds {picked.length > 1 && mode === 'all' ? 'all of those players together' : 'that player'}.{picked.length > 1 && mode === 'all' ? ' Try “Has any”.' : ''}</div>
           ) : (
             <div className="tbl-wrap" style={{ maxHeight: 640, overflowY: 'auto' }}>
               <table className="tbl">
-                <thead><tr>{th('label', 'Team')}<th>Site</th>{th('contest', 'Contest')}<th>Pod</th><th className="num">Rule</th>{th('adv', 'Advance odds', 'num')}{th('edge', 'vs. even', 'num')}{picked.length > 1 && <th>Has</th>}</tr></thead>
-                <tbody>{rows.map((r) => (
-                  <tr key={r.pod.key + r.team.id} className="clickable" onClick={() => open_(r)} title="Open this pod">
-                    <td><b>{r.label}</b>{!r.team.mine && <span className="tiny"> (in pod with your team)</span>}</td>
+                <thead><tr>{th('label', 'Team')}<th>Site</th>{th('contest', 'Contest')}<th className="num">Field</th>{th('ev', 'EV', 'num')}{th('med', 'Median', 'num')}{th('edge', 'vs. equal share', 'num')}{picked.length > 1 && <th>Has</th>}</tr></thead>
+                <tbody>{rows.slice(0, 300).map((r) => (
+                  <tr key={r.pod.key + r.team.id} className="clickable" onClick={() => open_(r)} title="Open this contest">
+                    <td><b>{r.label}</b>{!r.team.mine && <span className="tiny"> (rival)</span>}</td>
                     <td><span className="pill fmt">{FORMATS[r.pod.format].short}</span></td>
                     <td>{r.pod.contestShort}</td>
-                    <td className="tiny">pod {r.pod.podNo} · {r.pod.size} teams</td>
-                    <td className="num tiny">{r.pod.k === 1 ? 'winner' : `top ${r.pod.k}`}</td>
-                    <td className="num"><b>{r.adv === null ? '…' : pct(r.adv, 1)}</b></td>
-                    <td className="num" style={r.adv === null ? null : { color: r.adv >= r.base ? 'var(--pos-ink)' : 'var(--neg-ink)' }}>{r.adv === null ? '' : `${r.adv >= r.base ? '+' : '−'}${Math.abs((r.adv - r.base) * 100).toFixed(1)} pts`}</td>
+                    <td className="num tiny">{r.pod.size}</td>
+                    <td className="num"><b>{r.ev === null ? '…' : money(r.ev)}</b></td><td className="num">{r.med === null ? '' : money(r.med)}</td>
+                    <td className="num" style={r.ev === null ? null : { color: r.ev >= r.base ? 'var(--pos-ink)' : 'var(--neg-ink)' }}>{r.ev === null ? '' : moneyD(r.ev - r.base)}</td>
                     {picked.length > 1 && <td className="tiny">{r.has.map((id) => (getPlayer(id) || { name: id }).name.split(' ').slice(-1)[0]).join(', ')}</td>}
                   </tr>))}</tbody>
               </table>

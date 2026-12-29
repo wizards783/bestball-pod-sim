@@ -55,8 +55,9 @@ import { buildAxis, etLabel } from '../src/lab/timeAxis.js';
   h = recordSnapshot(h, 'dk', ['a', 'b', 'c'], [0.9, 0.05, 0.4], { t: T + 20 * MIN, rec: 'r3', fin: 1, ip: 1 });   // a team added later
   const sa = seriesFor(h, 'dk', 'a'), sc = seriesFor(h, 'dk', 'c');
   assert.equal(sa.length, 4); assert.equal(sc.length, 1, 'late team has only its own readings');
-  assert.ok(Math.abs(sa[0].p - 0.25) < 0.003 && Math.abs(sa[3].p - 0.9) < 0.003, 'quantised to well under 1pp');
+  assert.ok(Math.abs(sa[0].p - 0.25) < 0.003 && Math.abs(sa[3].p - 0.9) < 0.003, 'stored closely enough');
   assert.equal(seriesFor(h, 'dk', 'nope').length, 0);
+  assert.ok(Math.abs(seriesFor(recordSnapshot(emptyHistory(2026, 15), 'dk', ['x'], [1234.56], { t: T, rec: 'd', fin: 0, ip: 0 }), 'dk', 'x')[0].p - 1234.56) < 0.01, 'dollar amounts survive');
   // round trip through storage
   assert.ok(saveHistory(h, ls));
   const back = loadHistory(2026, 15, ls);

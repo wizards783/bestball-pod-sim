@@ -73,6 +73,7 @@ export default function LiveBoard({ podsByFmt, port, status, simSettings, live, 
   const nowTotal = inView.reduce((s, r) => s + r.now, 0);
   const counts = { strong: 0, even: 0, long: 0 }; inView.forEach((r) => { counts[tier(r)]++; });
   const medians = fmts.filter((f) => (fmtF === 'all' || f === fmtF) && port[f] && port[f].result && port[f].result.portfolio.pay).map((f) => ({ f, med: port[f].result.portfolio.pay.med }));
+  const both = fmtF === 'all' && fmts.length > 1 && port.both ? port.both.res : null;   // both sites on the same simulated weeks
   const gs = liveSummary(live);
   const inPlay = liveGame && liveGame.inPlay > 0 ? liveGame.inPlay : gs.inPlay;
   const movers = inView.filter((r) => r.delta !== null);
@@ -108,7 +109,7 @@ export default function LiveBoard({ podsByFmt, port, status, simSettings, live, 
       <div className="kpis" style={{ marginTop: 12 }}>
         <div className="kpi"><div className="l">Your teams</div><div className="v">{inView.length}</div><div className="d">{fmts.filter((f) => fmtF === 'all' || f === fmtF).map((f) => `${inView.filter((r) => r.fmt === f).length} ${FORMATS[f].name}`).join(' · ')}</div></div>
         <div className="kpi"><div className="l">Expected payout (EV)</div><div className="v">{money(exp)}</div><div className="d">{money(baseExp)} at an equal share ({moneyD(exp - baseExp)})</div></div>
-        <div className="kpi"><div className="l">Median payout</div><div className="v">{medians.length ? medians.map((x) => money(x.med)).join(' + ') : '–'}</div><div className="d">{medians.length > 1 ? `${medians.map((x) => FORMATS[x.f].name).join(' + ')}, simulated separately` : 'half of weeks pay more'}</div></div>
+        <div className="kpi"><div className="l">Median payout</div><div className="v">{both ? money(both.pay.med) : medians.length ? medians.map((x) => money(x.med)).join(' + ') : '–'}</div><div className="d">{both ? 'both sites together; half of weeks pay more' : medians.length > 1 ? `${medians.map((x) => FORMATS[x.f].name).join(' + ')}, one median each` : 'half of weeks pay more'}</div></div>
         <div className="kpi"><div className="l">If it ended now</div><div className="v">{started ? money(nowTotal) : '–'}</div><div className="d">{started ? 'payout at your live places' : 'nothing played yet'}</div></div>
         <div className="kpi"><div className="l">Games</div><div className="v">{gs.total ? `${gs.final}/${gs.total}` : '–'}</div><div className="d">{gs.total ? `final${inPlay ? `, ${inPlay} in progress` : ''}` : 'schedule not loaded'}</div></div>
         <div className="kpi"><div className="l">Where your teams stand</div><div className="d" style={{ marginTop: 6, lineHeight: 1.7 }}>{Object.keys(TIER_LABEL).map((k) => <div key={k}><b>{counts[k]}</b> {TIER_LABEL[k]}</div>)}</div></div>

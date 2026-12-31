@@ -6,8 +6,8 @@ const tm = moneyD;
 
 // Portfolio-wide rooting guide: for each player, how many more DOLLARS your teams win (on average, across every contest
 // at once) when he booms than when he busts. Teams of yours that share a player move together, so a player on many of
-// your teams is a big swing, and a rival's star can be a big "root against". DraftKings and Underdog are simulated
-// separately (different scoring), but the swing is additive, so "Both" is simply the sum of the two.
+// your teams is a big swing, and a rival's star can be a big "root against". DraftKings and Underdog are scored
+// separately (on the same simulated weeks), and the swing is additive, so "Both" is simply the sum of the two.
 function formatRows(port, pods, gameByTeam) {
   const pf = port && port.result && port.result.portfolio;
   if (!pf || !pf.lev) return null;

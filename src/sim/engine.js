@@ -282,7 +282,7 @@ export function buildModel(data, settings = {}) {
   const rp = new Int32Array(nu + 1);
   const ciArr = [], cvArr = [];
   for (let a = 0; a < nu; a++) {
-    for (let b = 0; b <= a; b++) { const v = Lc[a * nu + b]; if (Math.abs(v) > 1e-12) { ciArr.push(b); cvArr.push(v); } }
+    for (let b = 0; b <= a; b++) { const v = Lc[a * nu + b]; if (Math.abs(v) > 1e-12) { ciArr.push(free[b]); cvArr.push(v); } }
     rp[a + 1] = ciArr.length;
   }
   const csr = { rp, ci: Int32Array.from(ciArr), cv: Float64Array.from(cvArr) };
@@ -364,6 +364,7 @@ export function* runGen(model) {
   const advHist = new Float64Array(mineList.length + 1);
   const groupHist = groupMine.map((l) => new Float64Array(l.length + 1));
   const pfPay = new Float32Array(N), groupPay = groupMine.map(() => new Float32Array(N));   // my total payout each week, overall and by contest
+  const pfWon = params.samples ? new Uint8Array(N) : null;   // params.samples: hand back each week's total payout and whether anything was won
   let pfWin = 0; const groupWin = new Float64Array(nGroups);   // weeks in which at least one of my teams finished 1st
 
   // full-detail accumulators
@@ -380,7 +381,7 @@ export function* runGen(model) {
   const pbCnt = new Float64Array(n * 4), pbAdv = new Float64Array(n * 4);
 
   const z = new Float64Array(n);
-  const eps = new Float64Array(nu);
+  const eps = new Float64Array(n);   // one draw per player, pinned or not, so linked runs (lab/link.js) stay in step
   const sc = new Float64Array(n);
   const bin = new Int8Array(n);
   const up = new Uint8Array(all.length);
@@ -442,7 +443,7 @@ export function* runGen(model) {
       if (!up[bo.src]) addv[bo.dst] += bo.pts;
     }
     // latent z
-    for (let a = 0; a < nu; a++) eps[a] = normal();
+    for (let i = 0; i < n; i++) eps[i] = normal();
     for (let a = 0; a < nu; a++) {
       let v = mu[a];
       for (let k = csr.rp[a], e = csr.rp[a + 1]; k < e; k++) v += csr.cv[k] * eps[csr.ci[k]];
@@ -522,7 +523,7 @@ export function* runGen(model) {
     // my portfolio: how many advance this week, and what my teams are worth together
     let c = 0, val = 0, w1 = 0;
     for (let a = 0; a < mineList.length; a++) { const t = mineList[a]; c += adv[t]; val += pay[t]; w1 |= won[t]; }
-    advHist[c]++; pfPay[s] = val; pfWin += w1;
+    advHist[c]++; pfPay[s] = val; pfWin += w1; if (pfWon) pfWon[s] = w1;
     if (mineList.length) for (let i = 0; i < n; i++) { const k = i * 4 + bin[i]; pbCnt[k]++; pbAdv[k] += val; }
     for (let g = 0; g < nGroups; g++) { let cg = 0, vg = 0, wg = 0; const l = groupMine[g]; for (let a = 0; a < l.length; a++) { cg += adv[l[a]]; vg += pay[l[a]]; wg |= won[l[a]]; } groupHist[g][cg]++; groupPay[g][s] = vg; groupWin[g] += wg; }
     // player stats + leverage (full mode only)
@@ -539,7 +540,7 @@ export function* runGen(model) {
     if ((s + 1) % chunk === 0) yield (s + 1) / N;
   }
 
-  return summarize(model, { N, light, sum, sum2, totals, cutS, rankCnt, advCnt, h2h, startCnt, sumContrib, sumScore, playCnt, binCnt, binTop2, binScore, advHist, groupHist, mineList, groupMine, pbCnt, pbAdv, payS, pfPay, groupPay, pfWin, groupWin, trace: tracing ? { N, team: trI, tot: trTot, cut: trCut, scores: trSc, members: trMem.map((i) => ({ id: sp[i].id, name: sp[i].name, pos: sp[i].pos, team: sp[i].team })), podOf: teams.map((t) => t.pod), names: teams.map((t) => t.name), others: trOth.map((o) => ({ id: sp[o.i].id, name: sp[o.i].name, pos: sp[o.i].pos, team: sp[o.i].team, owners: o.owners, scores: o.scores })) } : null });
+  return summarize(model, { N, light, sum, sum2, totals, cutS, rankCnt, advCnt, h2h, startCnt, sumContrib, sumScore, playCnt, binCnt, binTop2, binScore, advHist, groupHist, mineList, groupMine, pbCnt, pbAdv, payS, pfPay, groupPay, pfWin, pfWon, groupWin, trace: tracing ? { N, team: trI, tot: trTot, cut: trCut, scores: trSc, members: trMem.map((i) => ({ id: sp[i].id, name: sp[i].name, pos: sp[i].pos, team: sp[i].team })), podOf: teams.map((t) => t.pod), names: teams.map((t) => t.name), others: trOth.map((o) => ({ id: sp[o.i].id, name: sp[o.i].name, pos: sp[o.i].pos, team: sp[o.i].team, owners: o.owners, scores: o.scores })) } : null });
 }
 
 export function runSim(model, onProgress) {
@@ -566,7 +567,7 @@ export function poissonBinomial(ps) {
 }
 
 function summarize(model, acc) {
-  const { N, light, sum, sum2, totals, cutS, rankCnt, advCnt, h2h, startCnt, sumContrib, sumScore, playCnt, binCnt, binTop2, binScore, advHist, groupHist, mineList, groupMine, pbCnt, pbAdv, payS, pfPay, groupPay, pfWin, groupWin, trace } = acc;
+  const { N, light, sum, sum2, totals, cutS, rankCnt, advCnt, h2h, startCnt, sumContrib, sumScore, playCnt, binCnt, binTop2, binScore, advHist, groupHist, mineList, groupMine, pbCnt, pbAdv, payS, pfPay, groupPay, pfWin, pfWon, groupWin, trace } = acc;
   const { teams, pods, sp, n } = model;
   const nT = teams.length;
 
@@ -585,7 +586,8 @@ function summarize(model, acc) {
     hist: Array.from(advHist, (v) => v / N),
     indep: poissonBinomial(mineList.map(pAdvT)),
     baseDist: poissonBinomial(mineList.map(baseT)),
-    lev: sp.map((p, i) => {
+    lev: sp.flatMap((p, i) => {
+      if (p.linkOnly) return [];   // only on the other site's teams
       const cnt = [0, 1, 2, 3].map((b) => pbCnt[i * 4 + b]);
       return { id: p.id, name: p.name, pos: p.pos, team: p.team, cnt: cnt.map((c) => c / N), adv: cnt.map((c, b) => (c >= 30 ? pbAdv[i * 4 + b] / c : null)) };
     }),
@@ -617,7 +619,7 @@ function summarize(model, acc) {
       mean, sd,
     };
   };
-  if (light) return { N, light: true, shrink: model.shrink, liveCount: model.liveCount, teams: teams.map((_, t) => mk(t)), portfolio, trace };
+  if (light) return { N, light: true, shrink: model.shrink, liveCount: model.liveCount, teams: teams.map((_, t) => mk(t)), portfolio, trace, samples: pfWon ? { pay: pfPay, win: pfWon } : null };
 
   // shared histogram bins
   let lo = Infinity, hi = -Infinity;

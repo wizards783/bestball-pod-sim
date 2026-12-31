@@ -166,7 +166,7 @@ export function withImport(p, fmt, imp) {
 
 // ---------------------------------------------------------------- engine input
 // pods: normalised pods from the CSV import ({id,k,lineup,teams:[{id,user,mine,players}]}).
-// opts.selected: team id to flag as "you" (pod views).  Returns the data object engine.js expects.
+// opts.selected: team id to flag as "you" (pod views). opts.link: player ids from both sites (link.js), so both draw the same weeks.  Returns the data object engine.js expects.
 export function buildPodsData(pods, fmt, settings, opts = {}) {
   const mk = fmt === 'ud' ? 'meanUD' : 'mean';
   const bk = fmt === 'ud' ? 'baseMeanUD' : 'baseMean';
@@ -174,7 +174,9 @@ export function buildPodsData(pods, fmt, settings, opts = {}) {
   const imp = settings.projImport || null;
   const view = (p) => withImport(p, fmt, imp);
   const rost = new Set();
-  pods.forEach((p) => p.teams.forEach((t) => t.players.forEach((id) => rost.add(id))));
+  if (opts.link) opts.link.forEach((id) => rost.add(id));
+  const own = new Set();
+  pods.forEach((p) => p.teams.forEach((t) => t.players.forEach((id) => { rost.add(id); own.add(id); })));
   const owners = new Map();
   const groups = [];
   const groupIdx = new Map();
@@ -196,23 +198,28 @@ export function buildPodsData(pods, fmt, settings, opts = {}) {
       }),
     };
   });
-  const rec = (p, rostered) => ({ id: p.id, name: p.name, pos: p.pos, team: p.team, game: p.game, opp: p.opp, home: p.home, depth: p.depth, mean: p[mk], baseMean: p[bk], sigLo: p.sigLo, sigHi: p.sigHi, p: p.p, pDefault: p.p, pNote: p.pNote || '', rostered, ownedBy: rostered ? (owners.get(p.id) || []) : [], custom: !!p.custom,
+  const rec = (p, rostered) => ({ id: p.id, name: p.name, pos: p.pos, team: p.team, game: p.game, opp: p.opp, home: p.home, depth: p.depth, mean: p[mk], baseMean: p[bk], sigLo: p.sigLo, sigHi: p.sigHi, p: p.p, pDefault: p.p, pNote: p.pNote || '', rostered, ownedBy: rostered ? (owners.get(p.id) || []) : [], custom: !!p.custom, linkOnly: rostered && !own.has(p.id),
     live: (settings.liveEntries && settings.liveEntries[fmt] && settings.liveEntries[fmt][p.id]) || null });
   const players = [...rost].map((id) => rec(view(getPlayer(id)), true));
   const boost = {};
   const ctx = new Set();
   const pOv = settings.pPlay || {};
+  const addCtx = (src) => {
+    if (rost.has(src)) return;
+    const sp = view(BY_ID.get(src));
+    const eff = pOv[src] !== undefined ? pOv[src] : sp.p;
+    if (sp.p > 0 && (eff < 1 || sp.p < 1)) ctx.add(src);
+  };
   for (const [src, tg] of Object.entries(boostAll)) {
     const f = {}; let any = false;
     for (const [d, v] of Object.entries(tg)) if (rost.has(d)) { f[d] = v; any = true; }
     if (!any) continue;
     boost[src] = f;
-    if (!rost.has(src)) {
-      const sp = view(BY_ID.get(src));
-      const eff = pOv[src] !== undefined ? pOv[src] : sp.p;
-      if (sp.p > 0 && (eff < 1 || sp.p < 1)) ctx.add(src);
-    }
+    if (!opts.link) addCtx(src);
   }
+  // linked: both sites need the same extra teammates in the same order, so go through both sites' lists
+  if (opts.link) [...new Set([...Object.keys(U.boostDK), ...Object.keys(U.boostUD)])].sort()
+    .forEach((src) => { if ([U.boostDK[src], U.boostUD[src]].some((tg) => tg && Object.keys(tg).some((d) => rost.has(d)))) addCtx(src); });
   ctx.forEach((id) => players.push(rec(view(BY_ID.get(id)), false)));
   return { meta: { format: fmt, built: U.meta.builtAt || U.meta.built }, players, boost, pods: podsOut, groups, games: U.games };
 }

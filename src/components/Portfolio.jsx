@@ -70,7 +70,7 @@ function UploadPanel({ store, onFiles, removeFile, setUsername, busy, error, not
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 const signCol = (v) => ({ color: v >= 0 ? 'var(--pos-ink)' : 'var(--neg-ink)' });
 
-export default function Portfolio({ store, onFiles, removeFile, setUsername, uploading, uploadError, uploadNote, fmt, setFmt, formatsPresent, port, status, entries, setPayouts, selectTeam, goTo }) {
+export default function Portfolio({ store, onFiles, removeFile, setUsername, uploading, uploadError, uploadNote, fmt, setFmt, formatsPresent, port, both, status, entries, setPayouts, selectTeam, goTo }) {
   const res = port && port.result;
   const pf = res && res.portfolio && res.portfolio.pay ? res.portfolio : null;
   const [sort, setSort] = useState({ key: 'ev', dir: -1 });
@@ -118,6 +118,20 @@ export default function Portfolio({ store, onFiles, removeFile, setUsername, upl
   return (
     <div className="grid">
       <UploadPanel store={store} onFiles={onFiles} removeFile={removeFile} setUsername={setUsername} busy={uploading} error={uploadError} note={uploadNote} />
+
+      {both && (
+        <div className="card">
+          <h2>Both sites together</h2>
+          <div className="cap">Your {both.nTeams} DraftKings and Underdog teams on the same {both.N.toLocaleString()} simulated weeks: a player who booms on one site booms on the other.</div>
+          <div className="kpis">
+            <div className="kpi"><div className="l">Expected payout (EV)</div><div className="v">{money(both.ev)}</div><div className="d">{money(both.evBase)} at an equal share (<span style={signCol(both.ev - both.evBase)}>{moneyD(both.ev - both.evBase)}</span>)</div></div>
+            <div className="kpi"><div className="l">Median payout</div><div className="v">{money(both.pay.med)}</div><div className="d">half of weeks pay more, half less</div></div>
+            <div className="kpi"><div className="l">8 weeks in 10</div><div className="v" style={{ fontSize: 20 }}>{money(both.pay.q10)} – {money(both.pay.q90)}</div><div className="d">1 in 10 pays less, 1 in 10 pays more</div></div>
+            <div className="kpi"><div className="l">Win at least one contest</div><div className="v">{pct(both.pWinAny, 1)}</div><div className="d">on either site</div></div>
+          </div>
+          <PayoutHist stats={both.pay} />
+        </div>
+      )}
 
       {formatsPresent.length > 0 && (
         <div className="controls" style={{ margin: 0 }}>

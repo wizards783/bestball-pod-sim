@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { startSim } from './sim/runner.js';
 import { BIG_FIELD, DEFAULT_SETTINGS, isDefault, money, teamSlots } from './util.js';
 import { parsePayouts } from './lab/payouts.js';
+import { linkIds, combineSites } from './lab/link.js';
 import { FORMATS, U, buildPodsData, engineSettings, getPlayer, withImport } from './lab/labData.js';
 import { parseProjectionsCsv, loadProjImport, saveProjImport, impView } from './lab/projCsv.js';
 import { checkForNewerData, ageHours, builtMs, STALE_HOURS } from './data/refresh.js';
@@ -340,30 +341,42 @@ export default function App() {
   }, []);
 
   // ------------------------------------------------------------------ portfolio runs (all pods of a format, light mode)
+  // With contests on both sites, the two runs share their simulated weeks (lab/link.js) and port.both holds your combined payout.
+  const link = useMemo(() => linkIds(podsByFmt), [podsByFmt]);
+  const linkTag = useMemo(() => (link ? hash(link.join()) : ''), [link]);
+  const samples = useRef({});   // each site's week-by-week payouts, { sig, res }; memory only (too big to save)
   const sigFor = (fmt) => {
     const pods = podsByFmt[fmt];
     const body = pods.map((p) => p.key + p.k + p.lineup + p.payouts.join() + p.teams.map((t) => t.id + (t.mine ? '*' : '') + t.players.join('.')).join('|')).join('~');
     const p = settings.params;
-    return hash([body, JSON.stringify(settings.pPlay), JSON.stringify(fmt === 'dk' ? settings.mean : [settings.mean, settings.meanUD]), JSON.stringify(fmt === 'dk' ? simSettings.actual : simSettings.actualUD), p.portN, p.corrScale, p.volScale, U.meta.builtAt || U.meta.built, projImport ? projImport.at : 0, liveSig, 'e6'].join('#'));
+    return hash([body, JSON.stringify(settings.pPlay), JSON.stringify(fmt === 'dk' ? settings.mean : [settings.mean, settings.meanUD]), JSON.stringify(fmt === 'dk' ? simSettings.actual : simSettings.actualUD), p.portN, p.corrScale, p.volScale, U.meta.builtAt || U.meta.built, projImport ? projImport.at : 0, liveSig, linkTag, 'e7'].join('#'));
   };
   const settingsKey = JSON.stringify([settings.pPlay, settings.mean, settings.meanUD, simSettings.actual, simSettings.actualUD, settings.params.portN, settings.params.corrScale, settings.params.volScale, projImport ? projImport.at : 0, liveSig]);
   useEffect(() => {
     const timers = [];
+    const sigs = { dk: sigFor('dk'), ud: sigFor('ud') }, bothSig = sigs.dk + '|' + sigs.ud, kept = portRef.current;
+    if (!link && kept.both) setPort((p) => { const q = { ...p }; delete q.both; return q; });
+    const linkStale = link && !(kept.both && kept.both.sig === bothSig);
     ['dk', 'ud'].forEach((fmt) => {
       const pods = podsByFmt[fmt];
       if (!pods.length) { if (portRef.current[fmt]) setPort((p) => { const q = { ...p }; delete q[fmt]; return q; }); return; }
-      const sig = sigFor(fmt);
-      if (portRef.current[fmt] && portRef.current[fmt].sig === sig) return;
+      const sig = sigs[fmt], other = fmt === 'dk' ? 'ud' : 'dk';
+      const haveSamples = samples.current[fmt] && samples.current[fmt].sig === sig;
+      if (kept[fmt] && kept[fmt].sig === sig && !(linkStale && !haveSamples)) return;
       timers.push(setTimeout(() => {
         if (portJobs.current[fmt]) portJobs.current[fmt].cancel();
         setPortStatus((s) => ({ ...s, [fmt]: { running: true, progress: 0.001 } }));
-        const data = buildPodsData(pods, fmt, simSettings, { groupByContest: true });
+        const data = buildPodsData(pods, fmt, simSettings, { groupByContest: true, link });
         const stamp = { rec: liveSig, fin: Object.keys(liveMaps.dk).length, ip: liveGame ? liveGame.inPlay : 0 };   // the live state these odds were computed from
-        const job = startSim(data, engineSettings(fmt, simSettings, { n: portSims(pods, settings.params.portN), light: true }), (pr) => setPortStatus((s) => ({ ...s, [fmt]: { running: true, progress: pr } })));
+        const job = startSim(data, engineSettings(fmt, simSettings, { n: portSims(pods, settings.params.portN), light: true, samples: !!link }), (pr) => setPortStatus((s) => ({ ...s, [fmt]: { running: true, progress: pr } })));
         portJobs.current[fmt] = job;
-        job.promise.then((result) => {
+        job.promise.then((full) => {
           if (portJobs.current[fmt] !== job) return;
-          setPort((p) => ({ ...p, [fmt]: { sig, result, labels: data.groups, at: Date.now(), ...stamp } }));
+          const { samples: weeks, ...result } = full;
+          samples.current[fmt] = weeks ? { sig, res: { samples: weeks, portfolio: result.portfolio } } : null;
+          const o = samples.current[other];
+          const both = link && o && o.sig === sigs[other] ? { sig: bothSig, res: combineSites(samples.current.dk.res, samples.current.ud.res) } : null;
+          setPort((p) => ({ ...p, [fmt]: { sig, result, labels: data.groups, at: Date.now(), ...stamp }, ...(both ? { both } : {}) }));
           setPortStatus((s) => ({ ...s, [fmt]: { running: false, progress: 1 } }));
         }).catch((e) => { if (portJobs.current[fmt] === job && e.message !== 'cancelled') { setError(e.message); setPortStatus((s) => ({ ...s, [fmt]: { running: false, progress: 0 } })); } });
       }, 500));
@@ -417,7 +430,7 @@ export default function App() {
       cpTried.current[fmt + cp.rec] = tag;
       cpBusy.current = true;
       const bset = { ...settings, actual: fmt === 'dk' ? cp.pins.dk : {}, actualUD: fmt === 'ud' ? cp.pins.ud : {}, projImport: impView(projImport), liveEntries: null };
-      const data = buildPodsData(pods, fmt, bset, { groupByContest: true });
+      const data = buildPodsData(pods, fmt, bset, { groupByContest: true, link });
       startSim(data, engineSettings(fmt, bset, { n: portSims(pods, settings.params.portN), light: true }), () => {}).promise.then((result) => {
         const keys = [], probs = [];
         let i = 0;
@@ -549,7 +562,7 @@ export default function App() {
 
       {tab === 'portfolio' && (
         <Portfolio store={{ files }} onFiles={onFiles} removeFile={removeFile} setUsername={setUsername} uploading={uploading} uploadError={uploadError} uploadNote={uploadNote}
-          fmt={fmtView} setFmt={setFmt} formatsPresent={formatsPresent} port={port[fmtView]} status={portStatus[fmtView]} entries={podsByFmt[fmtView]} setPayouts={setPayouts} selectTeam={selectTeam} goTo={setTab} />
+          fmt={fmtView} setFmt={setFmt} formatsPresent={formatsPresent} port={port[fmtView]} both={formatsPresent.length > 1 && port.both ? port.both.res : null} status={portStatus[fmtView]} entries={podsByFmt[fmtView]} setPayouts={setPayouts} selectTeam={selectTeam} goTo={setTab} />
       )}
       {tab === 'board' && (
         <LiveBoard podsByFmt={podsByFmt} port={port} status={portStatus} simSettings={simSettings} live={live} liveGame={liveGame} hist={hist} axis={axis}

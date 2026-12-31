@@ -50,8 +50,8 @@ export function crackBar(items, sf, pos) {
 }
 
 // Roster players projected for more than 0 points who aren't done: { playing: game in progress, yet: game not started }. No one is in both.
-// ids = roster; byId = Map id -> { p, mean, team }; pins = locked final scores; liveMap = in-game entries (r = share of the game left, ~0 once it
-// ends), null when in-game tracking is off; games = schedule [{ away, home, start, state }]; pPlay / mean = your own edits, which win over the defaults.
+// ids = roster; byId = Map id -> { p, mean, team }; pins = locked final scores; liveMap = in-game entries (on = game in progress; r = share of his
+// production left, ~0 once it ends), null when in-game tracking is off; games = schedule [{ away, home, start, state }]; pPlay / mean = your own edits, which win over the defaults.
 export function playersLeft(ids, { byId, pins, liveMap, games = [], pPlay, mean, now = Date.now() }) {
   const out = { playing: [], yet: [] };
   const gameOf = new Map();
@@ -62,7 +62,7 @@ export function playersLeft(ids, { byId, pins, liveMap, games = [], pPlay, mean,
     const chance = pPlay && pPlay[id] !== undefined ? pPlay[id] : p.p, pts = mean && mean[id] !== undefined ? mean[id] : p.mean;
     if (!(chance > 0 && pts > 0)) continue;
     const l = liveMap && liveMap[id], g = gameOf.get(p.team);
-    if (l) { if (l.r > MIN_REMAINING * 4) out.playing.push(id); continue; }
+    if (l) { if (l.on === undefined ? l.r > MIN_REMAINING * 4 : l.on) out.playing.push(id); continue; }
     if (g && g.state === 'post') continue;                       // over, stats not posted yet
     if (!liveMap && g && g.start <= now) continue;               // tracking off: kicked off, so no longer yet to play
     out.yet.push(id);

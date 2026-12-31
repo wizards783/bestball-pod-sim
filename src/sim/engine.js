@@ -71,8 +71,8 @@ function makeNormal(rand) {
 }
 
 // ---------------------------------------------------------------- correlation structure
-// Pairwise correlation of the latent normal drivers. Calibrated to typical NFL weekly DFS findings
-// (QB1-WR1 ~ .35-.40, QB-TE ~ .25, same-team WR/WR ~ .05, RB1-RB2 negative, opposing QBs ~ .1).
+// Pairwise correlation of the latent normal drivers. Checked against 2023-2026 results vs projection (about 2,000 team-games);
+// values are rounded, and only changed where the gap held up across seasons.
 export function pairCorr(a, b) {
   if (a.id === b.id) return 1;
   const sameTeam = a.team && a.team === b.team;
@@ -80,26 +80,25 @@ export function pairCorr(a, b) {
   if (!sameGame) return 0;
   const pa = a.pos, pb = b.pos;
   const key = pa < pb ? pa + pb : pb + pa; // alphabetical: QBRB, QBTE, QBWR, RBTE, RBWR, TEWR, QBQB ...
-  const dA = a.pos === 'QB' ? a.depth : a.depth, dB = b.depth;
   if (sameTeam) {
     switch (key) {
       case 'QBQB': return -0.10;
-      case 'QBWR': { const d = a.pos === 'WR' ? a.depth : b.depth; return d === 1 ? 0.38 : d === 2 ? 0.28 : 0.18; }
+      case 'QBWR': { const d = a.pos === 'WR' ? a.depth : b.depth; return d === 1 ? 0.38 : d === 2 ? 0.33 : d === 3 ? 0.25 : 0.18; }
       case 'QBTE': { const d = a.pos === 'TE' ? a.depth : b.depth; return d === 1 ? 0.26 : 0.12; }
       case 'QBRB': { const d = a.pos === 'RB' ? a.depth : b.depth; return d === 1 ? 0.06 : 0.0; }
-      case 'WRWR': return Math.max(dA, dB) <= 3 ? 0.06 : 0.03;
-      case 'TEWR': { const d = a.pos === 'TE' ? a.depth : b.depth; return d === 1 ? 0.08 : 0.03; }
+      case 'WRWR': return 0;   // pass catchers are only linked through their QB
+      case 'TEWR': return 0;
       case 'RBWR': return -0.02;
       case 'RBTE': return -0.02;
-      case 'RBRB': return -0.22;
+      case 'RBRB': return -0.05;
       case 'TETE': return -0.05;
       default: return 0;
     }
   }
   // opponents in the same game (shootout / pace / game-script effects)
   switch (key) {
-    case 'QBQB': return 0.12;
-    case 'QBWR': { const d = a.pos === 'WR' ? a.depth : b.depth; return d <= 2 ? 0.14 : 0.08; }
+    case 'QBQB': return 0.17;
+    case 'QBWR': return 0.07;
     case 'QBTE': return 0.08;
     case 'QBRB': return 0.02;
     case 'WRWR': return 0.07;

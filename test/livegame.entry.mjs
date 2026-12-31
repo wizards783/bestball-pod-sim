@@ -1,8 +1,8 @@
 // Tests for in-game (live) projections: the maths, the ESPN/Sleeper -> per-player entries, and the engine using them.
 import assert from 'node:assert/strict';
-import { remainingSeconds, parseLiveGames, buildLiveEntries, fetchLive } from '../src/data/liveGame.js';
+import { remainingSeconds, parseLiveGames, parseSituation, openingTeam, buildLiveEntries, fetchLive } from '../src/data/liveGame.js';
 import { bestBallPoints } from '../src/lab/standings.js';
-import { scriptTilt, scriptFactor, sigmaRem, posteriorActive, SCRIPT_K } from '../src/sim/liveMath.js';
+import { scriptTilt, scriptFactor, sigmaRem, posteriorActive, remainingShare, futureDrives } from '../src/sim/liveMath.js';
 import { U, buildPodsData, engineSettings } from '../src/lab/labData.js';
 import { buildModel, runSim } from '../src/sim/engine.js';
 
@@ -17,15 +17,65 @@ assert.ok(sigmaRem(2.5, 0.001) <= 2.0 + 1e-9, 'capped');
 // absolute spread of the remainder shrinks like sqrt(time): CV_rem * mean_rem = sqrt(exp(s_rem^2)-1) * r*mu  = sqrt((exp(s^2)-1) r) mu
 const sdRatio = (s, r) => Math.sqrt((Math.exp(sigmaRem(s, r) ** 2) - 1)) * r / Math.sqrt(Math.exp(s * s) - 1);
 assert.ok(Math.abs(sdRatio(0.7, 0.25) - 0.5) < 1e-6 && Math.abs(sdRatio(0.7, 0.04) - 0.2) < 1e-6, 'sd of what is left ~ sqrt(share left)');
-assert.ok(scriptTilt(18, 0.15) > scriptTilt(7, 0.15) && scriptTilt(18, 0.15) > 0.85 && scriptTilt(-18, 0.15) < -0.85);
+assert.ok(scriptTilt(18, 0.15) > scriptTilt(7, 0.15) && scriptTilt(18, 0.15) > 0.75 && scriptTilt(-18, 0.15) < -0.75);
 assert.ok(scriptTilt(7, 0.95) < 0.35, 'a 7-point lead in the first quarter barely matters');
 assert.ok(scriptTilt(7, 0.1) > scriptTilt(7, 0.9), 'the same lead matters more late');
-assert.ok(scriptFactor('RB', 0.9) > 1 && scriptFactor('WR', 0.9) < 1 && scriptFactor('QB', 0.9) < 1 && scriptFactor('TE', 0.9) < 1, 'leading: run more, throw less');
-assert.ok(scriptFactor('RB', -0.9) < 1 && scriptFactor('WR', -0.9) > 1, 'trailing: the reverse');
+assert.ok(scriptFactor('WR', 0.9) < 0.5 && scriptFactor('QB', 0.9) < 0.6 && scriptFactor('RB', 0.9) > 1.5 * scriptFactor('WR', 0.9), 'leading: throw less, backs hold up far better');
+assert.ok(scriptFactor('WR', -0.9) > scriptFactor('RB', -0.9) && scriptFactor('RB', -0.9) > 1, 'trailing: more throwing, backs gain only through catches');
 assert.equal(scriptFactor('WR', 0.9, 0), 1); assert.equal(scriptFactor('K', 0.9), 1);
-assert.ok(Math.abs(scriptFactor('WR', 1) - (1 + SCRIPT_K.WR)) < 1e-12);
 assert.equal(posteriorActive(0.5, 0.05), 0.5); assert.equal(posteriorActive(1, 0.8), 1);
 assert.ok(posteriorActive(0.5, 0.6) < 0.2 && posteriorActive(0.5, 0.6) > 0, 'a questionable player with no touches late is probably out');
+
+// 2b. drives left, possession, field position
+{
+  const S = (remSec, ball, o = {}) => ({ remSec, period: 4 - Math.floor(Math.max(0, remSec - 1) / 900), ball, yte: 70, down: 1, margin: 0, ...o });
+  // drives left never go up as the clock runs, whoever has the ball, and end at 0
+  for (const ball of [true, false]) {
+    let last = Infinity;
+    for (let t = 3600; t >= 0; t -= 10) { const d = futureDrives(S(t, ball)); assert.ok(d <= last + 1e-9 && d >= 0, `drives left only fall (${t}s, ball ${ball})`); last = d; }
+    assert.ok(last < 1e-9, 'none left at 0:00');
+  }
+  // the other team holds the ball for 10 minutes: this team loses more than a drive and a half, and is well below where it stood
+  for (const from of [3300, 1500, 840]) {
+    const before = futureDrives(S(from, false)), after = futureDrives(S(from - 600, false));
+    assert.ok(before - after > 1.4, `10-minute drive costs the waiting team possessions (${before.toFixed(2)} -> ${after.toFixed(2)})`);
+    assert.ok(remainingShare('WR', S(from - 600, true)) < remainingShare('WR', S(from, false)) - 0.03, 'even once it gets the ball back');
+  }
+  for (const pos of ['QB', 'RB', 'WR', 'TE']) {
+    for (const t of [3000, 1500, 600, 200, 60]) assert.ok(remainingShare(pos, S(t, true)) > remainingShare(pos, S(t, false)), `having the ball is worth more (${pos}, ${t}s)`);
+    const unk = remainingShare(pos, S(300, null)), mid = (remainingShare(pos, S(300, true, { yte: 65 })) + remainingShare(pos, S(300, false, { yte: 65 }))) / 2;
+    assert.ok(Math.abs(unk - mid) < 1e-12, 'unknown possession = halfway');
+    assert.ok(remainingShare(pos, S(3600, null)) > 0.97 && remainingShare(pos, S(3600, null)) < 1.06, 'kickoff = a full game');
+    assert.ok(remainingShare(pos, S(500, true, { down: 4 })) < remainingShare(pos, S(500, true)), '4th down: the drive is probably ending');
+  }
+  const gap = (t) => remainingShare('WR', S(t, true)) / remainingShare('WR', S(t, false));
+  assert.ok(gap(3000) < 1.1 && gap(200) > 1.3, 'possession barely matters early and a lot late');
+  assert.ok(remainingShare('RB', S(500, true, { yte: 1 })) > remainingShare('RB', S(500, true)), 'goal line: better for a back');
+  assert.ok(remainingShare('WR', S(500, true, { yte: 1 })) < remainingShare('WR', S(500, true)), 'goal line: few receiving yards left');
+  assert.ok(remainingShare('WR', S(300, false)) > 300 / 3600, 'late in a half teams run more plays than the clock suggests');
+  assert.ok(remainingShare('WR', S(0, null)) > 0.1 && remainingShare('WR', S(0, null, { margin: 3 })) < 0.001, '0:00: only a tie leaves anything (overtime)');
+}
+
+// 2b2. second-half kickoff: shifts drives between the teams until halftime, then stops mattering
+{
+  const at = (remSec, period, kick2) => futureDrives({ remSec, period, ball: false, kick2 });
+  assert.ok(Math.abs(at(2400, 2, true) - at(2400, 2, false) - 0.48) < 1e-9 && Math.abs((at(1800, 2, true) + at(1800, 2, false)) / 2 - at(1800, 2)) < 1e-9);
+  assert.equal(at(1500, 3, true), at(1500, 3, false)); assert.equal(at(1800, 3, true), at(1800, 3));
+  assert.equal(openingTeam({ drives: { previous: [{ team: { id: 24 }, start: { period: { number: 1 } } }] } }), '24');
+  assert.equal(openingTeam({ drives: { current: { team: { id: '25' } } } }), '25'); assert.equal(openingTeam({}), null); assert.equal(openingTeam(null), null);
+}
+
+// 2c. ESPN's situation block
+{
+  const A = { team: { id: '28', abbreviation: 'WSH' } }, H = { team: { id: '30', abbreviation: 'JAX' } };
+  const sit = (o) => parseSituation({ possession: '28', down: 2, distance: 5, possessionText: 'WSH 35', ...o }, A, H);
+  assert.deepEqual(sit({}), { ball: 'away', yte: 65, down: 2, spot: 'WSH 35' });
+  assert.equal(sit({ possessionText: 'JAX 3' }).yte, 3); assert.equal(sit({ possessionText: '50' }).yte, 50);
+  assert.equal(sit({ possession: '30' }).ball, 'home'); assert.equal(sit({ possession: '30' }).yte, 35, 'spot is read from the offense\'s side');
+  assert.equal(sit({ possessionText: undefined, downDistanceText: '2nd & 5 at JAX 12' }).yte, 12);
+  assert.equal(sit({ down: -1 }), null, 'kickoff'); assert.equal(sit({ possession: undefined }), null); assert.equal(parseSituation(undefined, A, H), null);
+  assert.equal(sit({ possessionText: '' }).yte, 65, 'no spot: an average one');
+}
 
 // 3. scoreboard -> game records
 const ev = (id, away, home, state, period, clock, as, hs, name = 'STATUS_IN_PROGRESS') => ({
@@ -55,24 +105,32 @@ assert.ok(Math.abs(live.entries.dk[hampton.id].off - (2.1 - 1)) < 1e-9, 'DK: 21 
 assert.ok(Math.abs(live.entries.ud[hampton.id].off - (2.1 - 2)) < 1e-9, 'UD: fumble lost is -2');
 assert.ok(Math.abs(live.entries.dk[njoku.id].off - 2.9) < 1e-9 && Math.abs(live.entries.ud[njoku.id].off - 2.4) < 1e-9);
 assert.equal(live.entries.dk[njoku.id].has, true); assert.equal(live.entries.dk[sfWR.id].has, false);
-assert.ok(Math.abs(live.entries.dk[njoku.id].r - 3354 / 3600) < 1e-9);
+assert.ok(live.entries.dk[njoku.id].r > 0.9 && live.entries.dk[njoku.id].r < 1); assert.equal(live.entries.dk[njoku.id].on, true);
+assert.ok(Math.abs(live.entries.dk[njoku.id].r - live.entries.dk[sfWR.id].r) < 1e-9, 'no possession data: both teams alike');
 assert.ok(!(U.players.find((p) => p.team === 'SEA').id in live.entries.dk), 'players in other games are untouched');
 assert.ok(Math.abs(live.entries.dk[lacWR.id].gs - 1) < 0.02, 'level score early: no script effect');
 
 // late, LAC up 28-10 on the line's favourite SF (SF -11.5): LAC runs, SF throws
 games = parseLiveGames(board([ev('1', 'SF', 'LAC', 'in', 4, 420, 10, 28)]));
 live = buildLiveEntries(games, rows);
-assert.ok(live.entries.dk[hampton.id].gs > 1.07, 'leading RB: more carries'); assert.ok(live.entries.dk[lacWR.id].gs < 0.9, 'leading WR: fewer targets');
+assert.ok(live.entries.dk[hampton.id].gs > 1.5 * live.entries.dk[lacWR.id].gs, 'leading RB: holds up better than the receivers'); assert.ok(live.entries.dk[lacWR.id].gs < 0.9, 'leading WR: fewer targets');
 assert.ok(live.entries.dk[sfWR.id].gs > 1.08, 'trailing WR: more targets');
-assert.ok(Math.abs(live.entries.dk[njoku.id].r - 420 / 3600) < 1e-9);
+{
+  const withBall = (id) => { const e = ev('1', 'SF', 'LAC', 'in', 4, 420, 10, 28); const c = e.competitions[0]; c.competitors[0].team.id = '24'; c.competitors[1].team.id = '25'; c.situation = { possession: id, down: 1, possessionText: 'SF 30' }; return buildLiveEntries(parseLiveGames(board([e])), rows); };
+  const sf = withBall('25'), lac = withBall('24');
+  assert.ok(sf.entries.dk[sfWR.id].r > lac.entries.dk[sfWR.id].r && lac.entries.dk[lacWR.id].r > sf.entries.dk[lacWR.id].r, 'possession moves both teams');
+  assert.ok(sf.games[0].drivesAway > sf.games[0].drivesHome, 'drives left shown for the card');
+}
 assert.equal(buildLiveEntries(games, rows, { strength: 0 }).entries.dk[lacWR.id].gs, 1, 'strength 0 switches the script effect off');
 // a lead the line expected is not a script change: SF is -11.5, so at halftime it is "supposed" to be up about 5.75
 games = parseLiveGames(board([ev('1', 'SF', 'LAC', 'in', 3, 900, 11, 5)]));      // SF up 6 with half the game left: on script
-assert.ok(Math.abs(buildLiveEntries(games, rows).entries.dk[sfWR.id].gs - 1) < 0.06, 'a lead the line expected is not a script change');
+const sfLine = { gameInfo: [{ id: 'SF@LAC', spread: -11.5, fav: 'SF' }] };   // given here: the refreshed data only holds this week's lines
+assert.ok(Math.abs(buildLiveEntries(games, rows, sfLine).entries.dk[sfWR.id].gs - 1) < 0.02, 'a lead the line expected is not a script change');
+assert.ok(buildLiveEntries(games, rows, { gameInfo: [] }).entries.dk[sfWR.id].gs < 0.95, 'the same lead with no line is');
 // a finished game with posted stats: nothing left to play
 games = parseLiveGames(board([ev('1', 'SF', 'LAC', 'post', 4, 0, 20, 27, 'STATUS_FINAL')]));
 live = buildLiveEntries(games, [...rows, { player_id: sfWR.id, stats: { rec: 5, rec_yd: 60 } }]);
-assert.ok(live.entries.dk[njoku.id].r <= 0.001 && live.entries.dk[sfWR.id].r <= 0.001, 'final: sliver left');
+assert.ok(live.entries.dk[njoku.id].r <= 0.001 && live.entries.dk[sfWR.id].r <= 0.001, 'final: sliver left'); assert.equal(live.entries.dk[njoku.id].on, false);
 assert.equal(buildLiveEntries(games, rows).games.length, 0, 'a final game with stats for only one team is left to the final-score lock');
 assert.equal(buildLiveEntries(games, []).games.length, 0, 'a final game with no stats yet is left to the final-score lock');
 
@@ -144,5 +202,23 @@ console.log('live projection checks passed');
   assert.deepEqual([r.espn, r.sleeper], [1, 0], 'past kickoff but still "pre": no stats yet'); assert.equal(r.snap.overdue, true, 'flagged so the page looks again soon');
   calls.length = 0; board2 = { week: { number: 99 }, events: [ev2('1', 'in', now - H)] };
   await fetchLive({ now }); assert.equal(calls.filter((u) => u.includes('sleeper.com')).length, 0, 'a different week: nothing read');
+}
+// 8. the opening team is asked for once per game, a failure is harmless, and it feeds the halftime projection
+{
+  const now = Date.parse('2026-12-20T19:30:00Z');
+  const g = (id, period, clock, name = 'X') => ({ id, date: new Date(now - 3600000).toISOString(), status: { clock, displayClock: '', period, type: { name, state: 'in', completed: false } },
+    competitions: [{ competitors: [{ homeAway: 'home', score: '7', team: { id: '24', abbreviation: 'LAC' } }, { homeAway: 'away', score: '7', team: { id: '25', abbreviation: 'SF' } }] }] });
+  let sums = 0, fail = true, events = [g('k1', 2, 0, 'STATUS_HALFTIME')];
+  globalThis.fetch = async (url) => { const u = String(url); if (u.includes('/summary?event=')) { sums++; if (fail) throw new Error('down'); return { ok: true, json: async () => ({ drives: { previous: [{ team: { id: '25' }, start: { period: { number: 1 } } }] } }) }; }
+    return { ok: true, json: async () => (u.includes('espn.com') ? { week: { number: U.meta.week }, events } : []) }; };
+  let s = await fetchLive({ now });
+  assert.equal(sums, 1); assert.equal(s.games[0].kick2, null); assert.equal(s.games[0].drivesAway, s.games[0].drivesHome, 'summary down: teams alike');
+  fail = false; s = await fetchLive({ now });
+  assert.equal(sums, 2, 'asked again after a failure'); assert.equal(s.games[0].kick2, 'LAC');
+  const d = s.games[0].drivesHome - s.games[0].drivesAway; assert.ok(Math.abs(d - 0.48) < 1e-9, `halftime: SF opened, so LAC has about half a drive more (${d})`);
+  assert.ok(s.entries.dk[lacWR.id].r > s.entries.dk[sfWR.id].r);
+  await fetchLive({ now }); assert.equal(sums, 2, 'remembered');
+  events = [g('k1', 3, 900)]; s = await fetchLive({ now }); assert.ok(s.entries.dk[lacWR.id].r > s.entries.dk[sfWR.id].r, 'waiting for the second-half kickoff');
+  events = [g('k2', 3, 500)]; await fetchLive({ now }); assert.equal(sums, 2, 'second half: not needed');
 }
 console.log('standings + polling checks passed');

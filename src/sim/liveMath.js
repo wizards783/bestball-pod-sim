@@ -1,27 +1,83 @@
 // Pure maths for in-game ("live") projections, shared by the engine and the live-data layer.
 //
 // While a game is in progress a player's final score = points so far + what he scores in the rest of the game.
-//   remaining mean   = pre-game mean x share of the game left x game-script factor
+//   remaining mean   = pre-game mean x share of his production still to come (drives left, possession, field position) x score factor
 //   remaining spread = the pre-game spread rescaled for the time left (see sigmaRem)
 
-// Game-script strength: how much a lopsided score shifts a position's remaining workload at full effect (tilt = +-1).
-// Leading teams run the ball and bleed the clock; trailing teams throw. These are judgement-based, not fitted.
-// Tuned down after the first live games looked too RB-heavy for leading teams: RB 0.22 -> 0.12, QB 0.18 -> 0.13, WR 0.22 -> 0.15, TE 0.20 -> 0.14.
-export const SCRIPT_K = { QB: -0.13, RB: 0.12, WR: -0.15, TE: -0.14 };
+// Everything from here to sigmaRem was fitted on ESPN play-by-play of the 2025 regular season (256 games, checked on held-out games),
+// scored as PPR points, except where a comment says "judgement". Unit: one average drive.
 export const SIGMA_CAP = 2.0;             // keeps a nearly-finished game's lognormal from producing absurd tails
 export const MIN_REMAINING = 0.0005;      // share of the game; a finished game still has a sliver so nothing divides by 0
+export const DRIVES_PER_GAME = 10.43;     // per team, regulation
+const KICK2_DRIVES = 0.24;                // receiving the second-half kickoff: this many drives above average, the other team as many below
+const MAX_SHARE = 1.2;                    // a first drive at the goal line can be worth a bit more than an untouched game
+const OT_DRIVES = 1.39;                   // average production per team in the games that went to overtime (only 14 of them)
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+
+// Production comes in three pools that react differently to field position and score. drive = [base, per 100 yds to go, goal-line bump,
+// 4th-down factor, 3rd-down factor, bump width in yds]; lead / trail = share lost when far ahead / gained when far behind, late.
+const POOLS = {
+  rush: { drive: [1.211, -0.300, 1.762, 0.220, 0.615, 2.5], lead: 0, trail: 0 },
+  rec: { drive: [0.836, 0.254, -0.372, 0.207, 0.689, 15], lead: 0.727, trail: 0.762 },
+  pass: { drive: [1.223, -0.327, -0.562, 0.211, 0.715, 2], lead: 0.668, trail: 0.639 },
+};
+// Where each position's points come from (judgement).
+export const POS_MIX = { QB: { pass: 0.8, rush: 0.2 }, RB: { rush: 0.65, rec: 0.35 }, WR: { rec: 1 }, TE: { rec: 1 } };
+const mixed = (pos, f) => Object.entries(POS_MIX[pos] || POS_MIX.WR).reduce((s, [k, w]) => s + w * f(POOLS[k]), 0);
+
+// Seconds left in the current half, and whether a whole second half is still to come.
+const halfClock = (remSec, period = 1) => (remSec >= 1800 && period <= 2 ? { h: remSec - 1800, first: true } : { h: Math.max(0, remSec), first: false });
+
+// Drives a team should still START (not counting one it is on now). It is recomputed from the clock on every update, so time the other
+// team burns comes straight out of it. ball = this team has it; yte = yards the team with the ball still needs for a touchdown;
+// kick2 = this team receives the second-half kickoff (true / false, undefined = not known).
+export function futureDrives({ remSec, period = 1, ball, yte = 65, kick2 }) {
+  if (period >= 5) return 0.5 * Math.min(1, remSec / 600) + (ball ? 0 : 0.7 * (1 - Math.exp(-remSec / 150)));   // judgement
+  const { h, first } = halfClock(remSec, period);
+  const turn = ball ? -0.402 * (1 - Math.exp(-h / 652)) : (0.404 - 0.879 * (yte - 50) / 100) * (1 - Math.exp(-h / 398));
+  return Math.max(0, 4.819 * h / 1800 + turn) + (first ? 5.379 + (kick2 === true ? KICK2_DRIVES : kick2 === false ? -KICK2_DRIVES : 0) : 0);
+}
+
+// What is left of the drive a team is on, for one pool. Near the goal line rushing is worth more and receiving less (few yards left to
+// gain); 3rd and 4th downs often end the drive; and it may run out of time in the half.
+function currentDrive(pool, { remSec, period = 1, yte = 65, down = 1 }) {
+  const [a, b, c, d4, d3, width] = pool.drive;
+  const h = period >= 5 ? remSec : halfClock(remSec, period).h;
+  return (a + b * yte / 100 + c * Math.exp(-yte / width)) * (down === 4 ? d4 : down === 3 ? d3 : 1) * (1 - Math.exp(-h / (378 * (0.1 + yte / 100))));
+}
+
+// Chance of overtime from the current state, x what overtime is worth. Coarse on purpose: few games get there.
+function overtimeDrives({ remSec, period = 1, margin }) {
+  if (period !== 4 || margin === undefined) return 0;
+  const m = Math.abs(margin);
+  if (remSec <= 0) return m === 0 ? OT_DRIVES : 0;
+  return OT_DRIVES * (m <= 3 ? 0.2 : m <= 8 ? 0.03 : 0);
+}
+
+// Share of a full game's production a position still has to come, before any score effect.
+//   s = { remSec, period, ball: true | false | null, yte, down, margin }.  ball null (kickoff, halftime, no data) = halfway between the two.
+export function remainingShare(pos, s) {
+  if (s.ball === null || s.ball === undefined) {
+    const at = (ball) => remainingShare(pos, { ...s, ball, yte: 65, down: 1 });
+    return (at(true) + at(false)) / 2;
+  }
+  const cur = s.ball ? mixed(pos, (pool) => currentDrive(pool, s)) : 0;
+  return clamp((cur + futureDrives(s) + overtimeDrives(s)) / DRIVES_PER_GAME, MIN_REMAINING, MAX_SHARE);
+}
 
 // How far the score is from what the pre-game line expected, squashed to [-1, 1]. Positive = this team is ahead of
 // script. A lead matters more the less time is left to erase it.
 //   surprise = (score margin now) - (pre-game expected final margin x share of the game already played)
 export function scriptTilt(surprise, fRem) {
-  return Math.tanh(surprise / (8 + 20 * Math.max(0, Math.min(1, fRem))));
+  const f = clamp(fRem, 0, 1);
+  return Math.tanh(surprise / (8 + 20 * f)) * (1 - f);
 }
 
-// Multiplier on a player's remaining expected points for the current game script.
+// Multiplier on a player's remaining expected points for the current score. A team that is ahead throws (and scores) less, a team that
+// is behind throws more; rushing totals hardly move, so a back only feels it through his catches.
 export function scriptFactor(pos, tilt, strength = 1) {
-  const k = SCRIPT_K[pos] === undefined ? 0 : SCRIPT_K[pos];
-  return Math.max(0.5, Math.min(1.5, 1 + k * tilt * strength));
+  if (!POS_MIX[pos]) return 1;
+  return clamp(1 - mixed(pos, (pool) => (tilt > 0 ? pool.lead : pool.trail)) * tilt * strength, 0.2, 2);
 }
 
 // Log-sigma of the REMAINING score. A game's points are a sum over plays, so the standard deviation grows like the

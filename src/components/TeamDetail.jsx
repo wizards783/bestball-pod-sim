@@ -29,7 +29,7 @@ export default function TeamDetail({ data, result, slots, settings, setSettings,
   // a locked player (final game, or a score typed on the Inputs tab) shows his actual points in place of the projection
   const actualOf = (id) => { const v = pins ? pins[id] : undefined; return v === undefined || v === null || v === '' || Number.isNaN(Number(v)) ? null : Number(v); };
   const anyFinal = members.some((m) => actualOf(m.id) !== null);
-  const anyLive = members.some((m) => m.p && m.p.live && m.p.live.r > 0.002);
+  const anyLive = members.some((m) => m.p && m.p.live && m.p.live.on);
   const sorted = [...members].sort((a, b) => POS.indexOf(a.pos) - POS.indexOf(b.pos) || b.avgContrib - a.avgContrib);
   const dead = members.filter((m) => effP(m.id) === 0);
   const slotPts = {}; SLOTS.forEach((s) => { slotPts[s] = 0; });
@@ -80,10 +80,10 @@ export default function TeamDetail({ data, result, slots, settings, setSettings,
 
       <div className="card">
         <h2>Roster</h2>
-        <div className="cap">Proj = mean {fmt.name} points if he plays.{anyFinal ? <> A <b style={{ color: 'var(--final-ink)' }}>green</b> number is his actual score: his game is final (or you typed a score), so it replaces the projection.</> : null}{anyLive ? <> <b>So far</b> and <b>Live proj</b> show games in progress: points banked, plus the rest of his projection scaled for time left and game script.</> : null} <b>Plays %</b> is editable (shared with the Inputs tab; applies to every team). <b>In lineup</b> = share of simulations he lands in the best-ball lineup; <b>Avg pts</b> = what he adds on average, including weeks he sits. Lineup slots are chosen automatically: {lineup === 'sf' ? 'QB, 2 RB, 2 WR, TE, FLEX, SUPERFLEX' : 'QB, 2 RB, 3 WR, TE, FLEX'}.</div>
+        <div className="cap">Proj = mean {fmt.name} points if he plays.{anyFinal ? <> A <b style={{ color: 'var(--final-ink)' }}>green</b> number is his actual score: his game is final (or you typed a score), so it replaces the projection.</> : null}{anyLive ? <> <b>So far</b> and <b>Live proj</b> show games in progress: points banked, plus the rest of his projection scaled for the drives his team has left, possession, field position and score.</> : null} <b>Plays %</b> is editable (shared with the Inputs tab; applies to every team). <b>In lineup</b> = share of simulations he lands in the best-ball lineup; <b>Avg pts</b> = what he adds on average, including weeks he sits. Lineup slots are chosen automatically: {lineup === 'sf' ? 'QB, 2 RB, 2 WR, TE, FLEX, SUPERFLEX' : 'QB, 2 RB, 3 WR, TE, FLEX'}.</div>
         <div className="tbl-wrap">
           <table className="tbl">
-            <thead><tr><th>Pos</th><th>Player</th><th>Game</th><th className="num">{anyFinal ? 'Proj / actual' : 'Proj'}</th>{anyLive && <th className="num" title="Fantasy points he has scored so far in a game in progress">So far</th>}{anyLive && <th className="num" title="Points so far + the rest of his projection, scaled for time left and game script (0 for a player who is out)">Live proj</th>}<th className="num">Plays %</th><th className="num">In lineup</th><th className="num">Avg pts counted</th><th>{bigField ? 'Rostered by' : 'Also on'}</th><th>Note</th></tr></thead>
+            <thead><tr><th>Pos</th><th>Player</th><th>Game</th><th className="num">{anyFinal ? 'Proj / actual' : 'Proj'}</th>{anyLive && <th className="num" title="Fantasy points he has scored so far in a game in progress">So far</th>}{anyLive && <th className="num" title="Points so far + the rest of his projection, scaled for the drives his team has left, possession, field position and score (0 for a player who is out)">Live proj</th>}<th className="num">Plays %</th><th className="num">In lineup</th><th className="num">Avg pts counted</th><th>{bigField ? 'Rostered by' : 'Also on'}</th><th>Note</th></tr></thead>
             <tbody>{sorted.map((m) => {
               const pv = effP(m.id);
               const act = actualOf(m.id);

@@ -8,11 +8,13 @@ import { buildModel, runSim } from '../src/sim/engine.js';
 
 const custom = process.argv.slice(2);
 const players = [...U.players].filter((p) => ['QB', 'RB', 'WR', 'TE'].includes(p.pos) && p.mean > 8).sort((a, b) => b.mean - a.mean);
-// players Sleeper lists as out (a built-in projection is what they'd score if they played, but their availability is 0)
-const outs = [...U.players].filter((p) => ['QB', 'RB', 'WR', 'TE'].includes(p.pos) && p.p === 0 && p.mean > 3);
+// Two players made out here (a built-in projection is what they'd score if they played, but their availability is 0), so this never depends
+// on who is injured in the refreshed data. Mid-range players on different teams, away from the top names picked below.
+const outs = [];
+for (const p of [...players].reverse()) if (outs.length < 2 && p.p === 1 && ['RB', 'WR'].includes(p.pos) && !outs.some((x) => x.team === p.team)) { p.p = 0; outs.push(p); }
 const quest = outs[0];                                               // out by default, but the CSV gives him a projection
 const out = outs[1];                                                 // out, and the CSV lists him at 0.0
-assert.ok(quest && out, 'universe has two projected-but-out players to test with');
+assert.ok(quest && out, 'two projected players to mark as out');
 const A = players.find((p) => p.pos === 'QB' && p.p === 1), B = players.find((p) => p.pos === 'WR' && p.p === 1 && p.team !== A.team);
 const C = players.find((p) => p.pos === 'RB' && p.p === 1 && p.id !== quest.id);
 const NONE = players.find((p) => p.pos === 'TE' && p.p === 1 && ![A, B, C, quest, out].some((x) => x.id === p.id));   // not in the CSV

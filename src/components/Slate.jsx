@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { BIG_FIELD, colorVar, money, moneyD, num, poss, Poss, topTeams } from '../util.js';
 import { Owners } from './charts.jsx';
 import { swings } from './lev.js';
+import TeamPicker from './TeamPicker.jsx';
 
 // size of a swing next to the team's EV
 const tier = (v, ev) => { const a = Math.abs(v) / (ev || 1); return a >= 0.4 ? 'Big' : a >= 0.15 ? 'Medium' : 'Small'; };
@@ -71,7 +72,7 @@ export default function Slate({ data, result, slots }) {
   return (
     <div className="grid">
       <div className="controls">
-        <label>Rooting interests for: <select value={ti} onChange={(e) => setTi(+e.target.value)}>{result.teams.map((t, i) => (result.leverage[i] ? <option key={t.name} value={i}>{t.name}{t.isMe ? ' (you)' : ''}</option> : null))}</select></label>
+        <TeamPicker label="Rooting interests for:" teams={result.teams} value={ti} onChange={setTi} only={(i) => !!result.leverage[i]} />
         <span className="tiny">Click any game to expand.</span>
       </div>
       <div className="card">

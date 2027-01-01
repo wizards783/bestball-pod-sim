@@ -179,3 +179,14 @@ import { buildAxis, etLabel } from '../src/lab/timeAxis.js';
   console.log('lineup bars ok');
 }
 console.log('board checks passed');
+
+// team menu: A to Z whatever the case, searchable by any part of the name, and each row still points at the right team
+{
+  const { findTeams } = await import('../src/components/TeamPicker.jsx');
+  const T = [{ name: 'zed' }, { name: 'Bob_10', isMe: true }, { name: 'alice' }, { name: 'bob_9' }, { name: 'Carl' }];
+  assert.deepEqual(findTeams(T).map((t) => t.name), ['alice', 'bob_9', 'Bob_10', 'Carl', 'zed']);
+  assert.ok(findTeams(T).every((t) => T[t.i].name === t.name));
+  assert.deepEqual(findTeams(T, 'BOB').map((t) => t.i), [3, 1]);
+  assert.deepEqual(findTeams(T, '', (i) => i !== 0).length, 4); assert.equal(findTeams(T, 'nobody').length, 0);
+  console.log('team menu ok');
+}

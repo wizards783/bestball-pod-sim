@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { money, moneyD, pct, poss } from '../util.js';
 import { Owners } from './charts.jsx';
 import { swings } from './lev.js';
+import TeamPicker from './TeamPicker.jsx';
 
 export default function Leverage({ data, result, slots }) {
   const meIdx = result.teams.findIndex((t) => t.isMe);
@@ -21,7 +22,7 @@ export default function Leverage({ data, result, slots }) {
   return (
     <div className="grid">
       <div className="controls">
-        <label>Rooting guide for: <select value={ti} onChange={(e) => setTi(+e.target.value)}>{result.teams.map((t, i) => (result.leverage[i] ? <option key={t.name} value={i}>{t.name}{t.isMe ? ' (you)' : ''}</option> : null))}</select></label>
+        <TeamPicker label="Rooting guide for:" teams={result.teams} value={ti} onChange={setTi} only={(i) => !!result.leverage[i]} />
         <div className="seg" role="group" aria-label="Scope">
           {[['all', 'Everyone'], ['mine', 'Own players'], ['rivals', 'Rivals only']].map(([k, l]) => <button key={k} aria-pressed={scope === k} onClick={() => setScope(k)}>{l}</button>)}
         </div>

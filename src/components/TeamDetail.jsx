@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { FORMATS } from '../lab/labData.js';
 import { colorVar, money, num, pct, slotOfGame, SLOTS, poss, Poss } from '../util.js';
 import { DOT_FIELD, PayoutCurve, Owners } from './charts.jsx';
+import TeamPicker from './TeamPicker.jsx';
 
 const POS = ['QB', 'RB', 'WR', 'TE'];
 
@@ -62,7 +63,7 @@ export default function TeamDetail({ data, result, slots, settings, setSettings,
       <div className="card">
         <div className="controls" style={{ marginBottom: 6 }}>
           <h2 style={{ margin: 0 }}>Team detail</h2>
-          <label>Team: <select value={result.teams.indexOf(r)} onChange={(e) => setTi(+e.target.value)}>{result.teams.map((t, i) => <option key={t.name} value={i}>{t.name}{t.isMe ? ' (you)' : ''}</option>)}</select></label>
+          <TeamPicker label="Team:" teams={result.teams} value={result.teams.indexOf(r)} onChange={setTi} />
           <span className="muted">EV {money(r.ev)} · median {money(r.medPay)} · {pct(r.pWin)} to win</span>
         </div>
         <div className="kpis" style={{ marginBottom: 8 }}>

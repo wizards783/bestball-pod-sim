@@ -65,12 +65,12 @@ export function remainingShare(pos, s) {
   return clamp((cur + futureDrives(s) + overtimeDrives(s)) / DRIVES_PER_GAME, MIN_REMAINING, MAX_SHARE);
 }
 
-// How far the score is from what the pre-game line expected, squashed to [-1, 1]. Positive = this team is ahead of
-// script. A lead matters more the less time is left to erase it.
-//   surprise = (score margin now) - (pre-game expected final margin x share of the game already played)
-export function scriptTilt(surprise, fRem) {
+// The score margin, squashed to [-1, 1]. Positive = this team is ahead. A lead matters more the less time is left to erase it.
+// The pre-game line is left out on purpose: how good a team is expected to be is already in its players' projections, and in the 2025
+// games the plain score predicted the rest of the game better than the score compared with the line.
+export function scriptTilt(margin, fRem) {
   const f = clamp(fRem, 0, 1);
-  return Math.tanh(surprise / (8 + 20 * f)) * (1 - f);
+  return Math.tanh(margin / (8 + 20 * f)) * (1 - f);
 }
 
 // Multiplier on a player's remaining expected points for the current score. A team that is ahead throws (and scores) less, a team that

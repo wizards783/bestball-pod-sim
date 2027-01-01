@@ -19,7 +19,7 @@ export default function LiveCard({ cfg, setCfg, snap, msg, onRefresh }) {
         His remaining projection is his pre-game projection (your uploaded file if you have one, otherwise the built-in one) times the share of a normal game's production
         his team still has to come. That comes from the <b>drives</b> it should have left (recomputed from the clock at every update, so a long drive by the other team costs it possessions), who has the ball, who receives the second-half kickoff,
         and the <b>field position</b> and down: near the goal line rushing is worth more and receiving less. It is then adjusted for <b>score</b>:
-        a team further ahead than the pre-game line expected throws less, a team that is behind throws more, rushing hardly changes, and the effect grows as time runs out.
+        a team that is ahead throws less, a team that is behind throws more, rushing hardly changes, and the effect grows as time runs out.
         The <b>spread</b> shrinks too (about the square root of what is left), so a player with one minute to go is almost at his final score.
         A player with a stat line is treated as active; a questionable player with no touches late in a game is treated as less likely to be playing.
         Not included: kick/punt-return touchdowns, in-game injuries, and weather or pace changes.
@@ -35,7 +35,7 @@ export default function LiveCard({ cfg, setCfg, snap, msg, onRefresh }) {
       {cfg.on && games.length > 0 && (
         <div className="tbl-wrap">
           <table className="tbl">
-            <thead><tr><th>Game</th><th>Status</th><th className="num">Score</th><th>Ball</th><th className="num" title="Possessions each team should still get, counting the drive in progress">Drives left (away / home)</th><th className="num" title="How far each team is ahead of (+) or behind (−) the pre-game line, squashed to −1…+1. Positive = throwing less.">Script (away / home)</th></tr></thead>
+            <thead><tr><th>Game</th><th>Status</th><th className="num">Score</th><th>Ball</th><th className="num" title="Possessions each team should still get, counting the drive in progress">Drives left (away / home)</th><th className="num" title="How far each team is ahead (+) or behind (−), squashed to −1…+1. Positive = throwing less.">Script (away / home)</th></tr></thead>
             <tbody>{games.map((g) => (
               <tr key={g.key}>
                 <td><b>{g.away}</b> @ <b>{g.home}</b></td><td>{clockText(g)}</td>

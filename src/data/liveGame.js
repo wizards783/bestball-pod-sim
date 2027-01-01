@@ -7,7 +7,7 @@
 //   gs  = game-script factor on his remaining workload     has = he has a stat line     e = share of the clock already played     on = game in progress
 // The simulator then draws only the rest of the game (from whichever projections are in use - your uploaded file or
 // the built-in ones) with a spread that shrinks as the clock runs down, and adds the points already banked.
-import { U, GAMES } from '../lab/labData.js';
+import { U } from '../lab/labData.js';
 import { ESPN, sleeperStats, getJson, TEAM_FIX, dkPoints, udPoints } from './live.js';
 import { scriptTilt, scriptFactor, remainingShare, futureDrives, MIN_REMAINING } from '../sim/liveMath.js';
 
@@ -68,16 +68,8 @@ export function parseLiveGames(json) {
   }).filter((x) => x.away && x.home);
 }
 
-// Pre-game margin the line expects for a team (positive = favoured), from the spread in the player universe.
-function expectedMargin(team, key, gameInfo) {
-  const g = gameInfo.find((x) => x.id === key);
-  if (!g || g.spread === undefined || g.spread === null) return 0;
-  const m = Math.abs(g.spread);
-  return g.fav === team ? m : -m;
-}
-
 // The heart of it. games = parseLiveGames(...); rows = Sleeper stat rows; strength scales the game-script effect (0 = off).
-export function buildLiveEntries(games, rows, { players = U.players, gameInfo = GAMES, strength = 1, openers = new Map() } = {}) {
+export function buildLiveEntries(games, rows, { players = U.players, strength = 1, openers = new Map() } = {}) {
   const byId = new Map();
   const teamsWithRows = new Set();
   const playerTeam = new Map(players.map((p) => [String(p.id), p.team]));
@@ -99,8 +91,7 @@ export function buildLiveEntries(games, rows, { players = U.players, gameInfo = 
     const kick2 = op && op === g.awayId ? 'home' : op && op === g.homeId ? 'away' : null;
     const mk = (team, own, opp, ha) => {
       const diff = own - opp;
-      const surprise = diff - expectedMargin(team, key, gameInfo) * (g.period >= 5 ? 0 : 1 - fRem);
-      const tilt = g.state === 'post' ? 0 : scriptTilt(surprise, fRem);
+      const tilt = g.state === 'post' ? 0 : scriptTilt(diff, fRem);
       const s = { remSec: g.remSec, period: g.period, margin: diff, ball: g.sit ? g.sit.ball === ha : null, yte: g.sit ? g.sit.yte : 65, down: g.sit ? g.sit.down : 1, kick2: kick2 ? kick2 === ha : undefined };
       if (kick2 && !g.sit && g.period === 3 && g.remSec === 1800) s.ball = kick2 === ha;   // about to kick off the second half
       // possessions left, for display: the drives still to start plus the one in progress

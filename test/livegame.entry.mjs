@@ -110,7 +110,7 @@ assert.ok(Math.abs(live.entries.dk[njoku.id].r - live.entries.dk[sfWR.id].r) < 1
 assert.ok(!(U.players.find((p) => p.team === 'SEA').id in live.entries.dk), 'players in other games are untouched');
 assert.ok(Math.abs(live.entries.dk[lacWR.id].gs - 1) < 0.02, 'level score early: no script effect');
 
-// late, LAC up 28-10 on the line's favourite SF (SF -11.5): LAC runs, SF throws
+// late, LAC up 28-10 on SF: LAC runs, SF throws
 games = parseLiveGames(board([ev('1', 'SF', 'LAC', 'in', 4, 420, 10, 28)]));
 live = buildLiveEntries(games, rows);
 assert.ok(live.entries.dk[hampton.id].gs > 1.5 * live.entries.dk[lacWR.id].gs, 'leading RB: holds up better than the receivers'); assert.ok(live.entries.dk[lacWR.id].gs < 0.9, 'leading WR: fewer targets');
@@ -122,11 +122,10 @@ assert.ok(live.entries.dk[sfWR.id].gs > 1.08, 'trailing WR: more targets');
   assert.ok(sf.games[0].drivesAway > sf.games[0].drivesHome, 'drives left shown for the card');
 }
 assert.equal(buildLiveEntries(games, rows, { strength: 0 }).entries.dk[lacWR.id].gs, 1, 'strength 0 switches the script effect off');
-// a lead the line expected is not a script change: SF is -11.5, so at halftime it is "supposed" to be up about 5.75
-games = parseLiveGames(board([ev('1', 'SF', 'LAC', 'in', 3, 900, 11, 5)]));      // SF up 6 with half the game left: on script
-const sfLine = { gameInfo: [{ id: 'SF@LAC', spread: -11.5, fav: 'SF' }] };   // given here: the refreshed data only holds this week's lines
-assert.ok(Math.abs(buildLiveEntries(games, rows, sfLine).entries.dk[sfWR.id].gs - 1) < 0.02, 'a lead the line expected is not a script change');
-assert.ok(buildLiveEntries(games, rows, { gameInfo: [] }).entries.dk[sfWR.id].gs < 0.95, 'the same lead with no line is');
+// only the score counts, not who was favoured: that is already in the projections. A favourite down 1 entering the 4th throws barely more.
+games = parseLiveGames(board([ev('1', 'SF', 'LAC', 'in', 4, 900, 23, 24)]));
+{ const e = buildLiveEntries(games, rows).entries.dk, sf = e[sfWR.id].gs, lac = e[lacWR.id].gs;
+  assert.ok(sf > 1 && sf < 1.07 && lac < 1 && lac > 0.93, `one-point game: small script effect (${sf}, ${lac})`); }
 // a finished game with posted stats: nothing left to play
 games = parseLiveGames(board([ev('1', 'SF', 'LAC', 'post', 4, 0, 20, 27, 'STATUS_FINAL')]));
 live = buildLiveEntries(games, [...rows, { player_id: sfWR.id, stats: { rec: 5, rec_yd: 60 } }]);

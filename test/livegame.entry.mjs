@@ -90,6 +90,33 @@ assert.equal(parseLiveGames(board([ev('2', 'SEA', 'PHI', 'pre', 0, 0, 0, 0, 'STA
 assert.equal(parseLiveGames(board([ev('3', 'SEA', 'PHI', 'post', 4, 0, 20, 10, 'STATUS_FINAL')]))[0].state, 'post');
 assert.equal(parseLiveGames(board([ev('4', 'SEA', 'PHI', 'in', 2, 0, 3, 0, 'STATUS_HALFTIME')]))[0].remSec, 1800);
 
+// 3b. overtime and the gap between a score and the kickoff
+{
+  const sitn = (possession, type, scoreValue, spot) => ({ possession, down: 1, possessionText: spot, lastPlay: { type: { text: type }, scoreValue } });
+  const ot = (clock, as, hs, asOT, hsOT, situation, period = 5) => {
+    const e = ev('9', 'BAL', 'CIN', 'in', period, clock, as, hs), c = e.competitions[0];
+    c.competitors[0].team.id = '4'; c.competitors[1].team.id = '33'; c.situation = situation;
+    const q = (ots) => [0, 0, 0, 0, ...(period > 4 ? [ots] : [])].map((value) => ({ value }));
+    c.competitors[0].linescores = q(hsOT); c.competitors[1].linescores = q(asOT);
+    return buildLiveEntries(parseLiveGames(board([e])), []).games[0];
+  };
+  // real feed, BAL @ CIN week 17: Cincinnati scored first, extra point good, 7:07 left; ESPN still names Cincinnati
+  const a = ot(427, 30, 37, 0, 7, sitn('4', 'Extra Point Good', 1));
+  assert.equal(a.sit.ball, 'away', 'the team that did not just score gets the ball');
+  assert.ok(a.drivesHome > 0.02 && a.drivesHome < 0.35, `leader only plays again after a tie: ${a.drivesHome}`);
+  assert.ok(a.drivesAway >= 1 && a.drivesAway < 1.3, `one drive for the team behind: ${a.drivesAway}`);
+  assert.equal(a.tiltHome, 0);
+  const near = ot(300, 30, 37, 0, 7, sitn('33', 'Rush', 0, 'CIN 5'));
+  assert.ok(near.drivesHome > a.drivesHome, 'a tie is likelier with the ball at the 5');
+  assert.ok(ot(427, 30, 37, 0, 7, undefined).drivesHome < 0.35, 'no possession data: same rule');
+  const first = ot(560, 30, 30, 0, 0, sitn('4', 'Rush', 0, 'CIN 35')), sudden = ot(400, 37, 37, 7, 7, sitn('4', 'Rush', 0, 'CIN 35'));
+  assert.ok(first.drivesAway > 0.9 && sudden.drivesAway < 0.75, `${first.drivesAway} ${sudden.drivesAway}: guaranteed a drive at first, not in sudden death`);
+  assert.ok(ot(20, 37, 37, 7, 7, sitn('4', 'Rush', 0, 'CIN 35')).drivesAway < 0.1, 'no time left');
+  assert.equal(ot(427, 30, 37, 0, 0, sitn('4', 'Extra Point Good', 1), 2).sit.ball, 'away', 'regulation too');
+  assert.equal(ot(427, 30, 37, 0, 0, sitn('4', 'Rush', 0, 'CIN 35'), 2).sit.ball, 'home');
+  console.log('overtime drives (away, home): behind 7 ' + [a, near, first, sudden].map((g) => `${g.drivesAway.toFixed(2)}, ${g.drivesHome.toFixed(2)}`).join(' | '));
+}
+
 // 4. players -> entries
 const byName = (n) => U.players.find((p) => p.name === n);
 const hampton = byName('Omarion Hampton'), njoku = byName('David Njoku');

@@ -29,6 +29,10 @@ export function parseSituation(sit, away, home) {
   const has = (c) => String((c.team && c.team.id) || c.id || '') === String(sit.possession);
   const side = has(away) ? away : has(home) ? home : null;
   if (!side) return null;
+  // Between a score and the kickoff ESPN still names the kicking team, with no spot: the other team is about to get the ball.
+  const last = sit.lastPlay || {}, kind = (last.type && last.type.text) || '';
+  if (!sit.possessionText && !sit.downDistanceText && (Number(last.scoreValue) > 0 || /extra point|two.?point|conversion/i.test(kind)))
+    return { ball: side === away ? 'home' : 'away', yte: 70, down: 1, spot: '' };
   // the spot reads "KC 35" (that team's own 35) or "50"
   const text = sit.possessionText || String(sit.downDistanceText || '').split(' at ')[1] || '';
   const m = /^(?:([A-Z]{2,3})\s+)?(\d{1,2})$/.exec(text.trim());
@@ -58,9 +62,13 @@ export function parseLiveGames(json) {
     const st = e.status || {}, ty = st.type || {};
     const state = ty.completed || ty.state === 'post' ? 'post' : ty.state === 'in' ? 'in' : 'pre';
     const period = Number(st.period) || 0;
+    // overtime: chance a tied game is still on its opening possession. Certain once both teams have scored in it or a second period
+    // starts; otherwise read off the clock (a drive takes about 3 minutes).
+    const otPts = (c) => (c.linescores || []).slice(4).reduce((s, x) => s + (Number(x.value) || 0), 0);
+    const otFirst = period !== 5 || (otPts(away) > 0 && otPts(home) > 0) ? 0 : Math.max(0, Math.min(1, ((Number(st.clock) || 0) - 300) / 240));
     const rem = state === 'post' ? 0 : state === 'pre' ? REG_SECONDS : remainingSeconds(period, st.clock);
     return {
-      id: String(e.id), awayId: teamId(away), homeId: teamId(home), away: abbr(away), home: abbr(home), start: Date.parse(e.date), state, period,
+      id: String(e.id), awayId: teamId(away), homeId: teamId(home), away: abbr(away), home: abbr(home), start: Date.parse(e.date), state, period, otFirst,
       clock: st.displayClock || '', halftime: ty.name === 'STATUS_HALFTIME', remSec: rem,
       awayScore: Number(away.score) || 0, homeScore: Number(home.score) || 0, detail: ty.shortDetail || '',
       sit: state === 'in' && ty.name !== 'STATUS_HALFTIME' ? parseSituation(comp.situation, away, home) : null,
@@ -91,8 +99,9 @@ export function buildLiveEntries(games, rows, { players = U.players, strength = 
     const kick2 = op && op === g.awayId ? 'home' : op && op === g.homeId ? 'away' : null;
     const mk = (team, own, opp, ha) => {
       const diff = own - opp;
-      const tilt = g.state === 'post' ? 0 : scriptTilt(diff, fRem);
-      const s = { remSec: g.remSec, period: g.period, margin: diff, ball: g.sit ? g.sit.ball === ha : null, yte: g.sit ? g.sit.yte : 65, down: g.sit ? g.sit.down : 1, kick2: kick2 ? kick2 === ha : undefined };
+      const tilt = g.state === 'post' || g.period >= 5 ? 0 : scriptTilt(diff, fRem);   // overtime: the score already decides who gets the ball again
+      const s = { remSec: g.remSec, period: g.period, margin: diff, ball: g.sit ? g.sit.ball === ha : null, yte: g.sit ? g.sit.yte : 65, down: g.sit ? g.sit.down : 1, kick2: kick2 ? kick2 === ha : undefined, otFirst: g.otFirst };
+      if (g.period >= 5 && diff !== 0) s.ball = diff < 0;   // only the team that is behind can still be on, or about to start, a drive
       if (kick2 && !g.sit && g.period === 3 && g.remSec === 1800) s.ball = kick2 === ha;   // about to kick off the second half
       // possessions left, for display: the drives still to start plus the one in progress
       const at = (ball) => futureDrives({ ...s, ball }) + (ball && g.remSec > 0 ? 1 : 0);

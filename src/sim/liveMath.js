@@ -28,11 +28,35 @@ const mixed = (pos, f) => Object.entries(POS_MIX[pos] || POS_MIX.WR).reduce((s, 
 // Seconds left in the current half, and whether a whole second half is still to come.
 const halfClock = (remSec, period = 1) => (remSec >= 1800 && period <= 2 ? { h: remSec - 1800, first: true } : { h: Math.max(0, remSec), first: false });
 
+// Overtime, by the rules since 2025: each team gets one possession, then the next score wins. All judgement (few games get there).
+const OT_DRIVE_SEC = 170;                                                  // clock one drive uses
+const otStart = (sec) => 1 - Math.exp(-Math.max(0, sec) / 150);            // is there time for another drive?
+const otTd = (yte) => clamp(0.85 - 0.9 * yte / 100, 0.05, 0.85);           // chance a drive from here ends in a touchdown
+const OT_FG = 0.17;
+// Next score wins: drives a team should still start when the coming one is its own (mine) or the other team's.
+const suddenDeath = (sec, mine) => (sec <= 0 ? 0 : otStart(sec) * ((mine ? 1 : 0) + 0.6 * suddenDeath(sec - OT_DRIVE_SEC, !mine)));
+// Chance the team that is behind exactly ties it on its one drive: only then does the leader get the ball again.
+function otTieChance(behind, yte) {
+  if (behind === 3) return OT_FG;
+  const td = Math.min(0.9, 1.3 * otTd(yte));                               // it has to use all four downs
+  return behind === 7 ? 0.6 * td : behind === 8 ? 0.48 * td : behind === 6 ? 0.05 * td : 0;   // 7: some go for two and the win
+}
+// otFirst = chance that a tied overtime is still on its opening possession (0 once both teams have had the ball).
+function overtimeFuture({ remSec, ball, yte = 70, margin = 0, otFirst = 0 }) {
+  const after = remSec - OT_DRIVE_SEC * Math.min(1, yte / 70);             // clock left once the current drive is over
+  if (margin > 0) return otTieChance(margin, yte) * suddenDeath(after, true);
+  if (margin < 0) return (ball ? 0 : otStart(remSec)) + otTieChance(-margin, yte) * suddenDeath(after, false);
+  const sudden = (1 - Math.min(0.95, otTd(yte) + OT_FG)) * suddenDeath(after, !ball);
+  const opening = (ball ? 0 : otStart(after)) + 0.43 * suddenDeath(after - OT_DRIVE_SEC, !!ball);
+  return otFirst * opening + (1 - otFirst) * sudden;
+}
+
 // Drives a team should still START (not counting one it is on now). It is recomputed from the clock on every update, so time the other
 // team burns comes straight out of it. ball = this team has it; yte = yards the team with the ball still needs for a touchdown;
 // kick2 = this team receives the second-half kickoff (true / false, undefined = not known).
-export function futureDrives({ remSec, period = 1, ball, yte = 65, kick2 }) {
-  if (period >= 5) return 0.5 * Math.min(1, remSec / 600) + (ball ? 0 : 0.7 * (1 - Math.exp(-remSec / 150)));   // judgement
+export function futureDrives(s) {
+  const { remSec, period = 1, ball, yte = 65, kick2 } = s;
+  if (period >= 5) return overtimeFuture(s);
   const { h, first } = halfClock(remSec, period);
   const turn = ball ? -0.402 * (1 - Math.exp(-h / 652)) : (0.404 - 0.879 * (yte - 50) / 100) * (1 - Math.exp(-h / 398));
   return Math.max(0, 4.819 * h / 1800 + turn) + (first ? 5.379 + (kick2 === true ? KICK2_DRIVES : kick2 === false ? -KICK2_DRIVES : 0) : 0);
